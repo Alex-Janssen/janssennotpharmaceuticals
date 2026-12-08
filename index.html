@@ -276,7 +276,7 @@
     .country-label.tiny span { transform: translate(-50%, 6px); }
 
     .story-pop .leaflet-popup-content-wrapper { border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,0.2); padding: 0; overflow: hidden; }
-    .story-pop .leaflet-popup-content { margin: 0; width: 270px !important; font-size: 0.92rem; line-height: 1.5; }
+    .story-pop .leaflet-popup-content { margin: 0; font-size: 0.92rem; line-height: 1.5; }   /* width comes from popupWidth() */
     .story-pop a.leaflet-popup-close-button {
       width: 28px; height: 28px; top: 8px; right: 8px; border-radius: 50%;
       background: rgba(255,255,255,0.92); color: var(--ink); font: 18px/28px sans-serif; text-align: center; z-index: 2;
@@ -380,8 +380,10 @@
       .work-dates { order: -1; padding-top: 0; }
       .lang-row { grid-template-columns: 1fr; }
       .dropdown-body { padding: 1rem; }
-      #map { height: 460px; }
-      .story-photo { height: 120px; }
+      #map { height: 360px; }
+      .story-photo { height: 105px; }
+      .story-nav { display: none; }   /* phones use the country list below the map to move between stories */
+      .story-text { padding-bottom: 12px; }
       .grade-stamp { width: 52px; height: 52px; font-size: 1.25rem; }
     }
 
@@ -842,11 +844,22 @@ x.xxxxxxxxxxxxxxxxxxxxxxxxx......x......ooo................ooxx.oooxxxxxxxxxxxxx
       else l.setStyle(active ? activeStyle : visitStyle);
     }
 
+    // Story card size. On phone-sized maps the card is a bit wider (fewer lines of text), and it is
+    // never taller than the map: a very long story scrolls inside the card instead of being cut off.
+    function popupWidth() {
+      const mapW = map.getSize().x;
+      return Math.min(mapW < 500 ? 300 : 270, Math.max(200, mapW - 24));
+    }
+    function popupMaxHeight() {
+      return map.getSize().y - 60;   // room for the card's tip (~23px) and edge padding
+    }
+
     function openStory(code, { fly = false } = {}) {
       const p = byCode[code];
       if (!p || !map) return;
       const show = () => {
-        const popup = L.popup({ className: 'story-pop', maxWidth: 270, minWidth: 270, autoPan: false, offset: [0, -4] })
+        const w = popupWidth();
+        const popup = L.popup({ className: 'story-pop', maxWidth: w, minWidth: w, maxHeight: popupMaxHeight(), autoPan: false, offset: [0, -4] })
           .setLatLng([p.lat, p.lon]).setContent(storyHtml(p)).openOn(map);
         setActive(code);
         // Wait for the photo to load (or be dropped if missing) so we adjust for the final size, once.
@@ -867,8 +880,8 @@ x.xxxxxxxxxxxxxxxxxxxxxxxxx......x......ooo................ooxx.oooxxxxxxxxxxxxx
         // Aim the flight so the country lands low enough for its story to fit above it,
         // so the flight is the only movement (no second adjustment after the popup opens).
         const size = map.getSize();
-        const needed = measureStory(p) + 48; // card + tip (~20) + offset + 12px edge padding + a little air
-        const targetY = Math.min(size.y - 24, Math.max(size.y / 2, needed));
+        const needed = measureStory(p) + 38; // card + tip and offset (~23px) + 12px edge padding + a little air
+        const targetY = Math.min(size.y - 12, Math.max(size.y / 2, needed));
         const pt = map.project([p.lat, p.lon], z).subtract([0, targetY - size.y / 2]);
         const center = map.unproject(pt, z);
         if (reduceMotion) { map.setView(center, z); show(); }
@@ -881,12 +894,12 @@ x.xxxxxxxxxxxxxxxxxxxxxxxxx......x......ooo................ooxx.oooxxxxxxxxxxxxx
       const probe = document.createElement('div');
       probe.className = 'leaflet-popup story-pop';
       probe.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;';
-      probe.innerHTML = `<div class="leaflet-popup-content-wrapper"><div class="leaflet-popup-content" style="width:270px">${storyHtml(p)}</div></div>`;
+      probe.innerHTML = `<div class="leaflet-popup-content-wrapper"><div class="leaflet-popup-content" style="width:${popupWidth()}px">${storyHtml(p)}</div></div>`;
       probe.querySelectorAll('img').forEach(img => img.removeAttribute('src')); // don't double-load
       map.getContainer().appendChild(probe);
       const h = probe.offsetHeight;
       probe.remove();
-      return h;
+      return Math.min(h, popupMaxHeight());
     }
 
     // Leaflet's own autoPan jumps quickly, and at world zoom it fights the map edge and bounces.
