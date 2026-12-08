@@ -74,12 +74,44 @@
     #animation-container.hidden { opacity: 0; pointer-events: none; }
     .scene { position: absolute; text-align: center; width: 90%; max-width: 800px; opacity: 0; transition: opacity 0.5s ease; }
     .scene.active { opacity: 1; }
-    .greeting-word {
-      font-size: clamp(3rem, 8vw, 5rem); font-weight: 300; opacity: 0;
-      transform: rotateX(-90deg); transform-origin: bottom;
-      animation: flipIn 0.5s ease forwards;
+    /* A world of hellos: speech bubbles popping up where each hello is spoken */
+    #scene1.world { inset: 0; width: auto; max-width: none; }
+    .world-dots { position: absolute; inset: 0; transition: opacity .8s ease; }
+    #scene1.world.merged .world-dots { opacity: 0.45; }
+    .world-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+    .world-lines line { stroke: rgba(17,17,17,0.28); stroke-width: 1.2; stroke-dasharray: 2 3; opacity: 0; transition: opacity .45s ease .12s; }
+    .world-lines circle { opacity: 0; transform-box: fill-box; transform-origin: center; }
+    .world-lines .on { opacity: 1; }
+    .world-lines circle.on { animation: ping .8s cubic-bezier(.2,.8,.2,1); }
+    @keyframes ping { from { transform: scale(3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    #scene1.world.merged .world-lines { opacity: 0; transition: opacity .35s ease; }
+    .hello-bubble {
+      position: absolute; left: 0; top: 0; white-space: nowrap;
+      padding: 0.32em 0.75em 0.38em; border-radius: 999px; font-weight: 500; line-height: 1.2;
+      background: var(--b); color: var(--ink); border: 1px solid rgba(0,0,0,0.06);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+      opacity: 0; scale: 0.5; margin-top: 10px;
+      transition: opacity .3s ease, scale .55s cubic-bezier(.34,1.45,.64,1), margin-top .55s cubic-bezier(.2,.8,.2,1),
+                  translate .9s cubic-bezier(.65,0,.35,1);
     }
-    @keyframes flipIn { to { opacity: 1; transform: rotateX(0);} }
+    .hello-bubble.on { opacity: 1; scale: 1; margin-top: 0; }
+    .hello-bubble.gone {
+      opacity: 0; scale: 0.35;
+      transition: opacity .45s ease .4s, scale .9s cubic-bezier(.65,0,.35,1), translate .9s cubic-bezier(.65,0,.35,1);
+    }
+    .big-hi {
+      position: absolute; left: 50%; top: 46%; translate: -50% -50%;
+      font-size: clamp(56px, 11vw, 120px); font-weight: 400; line-height: 1; letter-spacing: -0.02em;
+      padding: 0.18em 0.5em 0.24em; border-radius: 0.5em; background: #fff; color: var(--ink);
+      border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 18px 50px rgba(0,0,0,0.12);
+      opacity: 0; scale: 0.3; transition: opacity .35s ease, scale .7s cubic-bezier(.34,1.4,.64,1);
+    }
+    .big-hi::after {   /* speech-bubble tail */
+      content: ''; position: absolute; left: 22%; bottom: -0.2em; width: 0.42em; height: 0.42em;
+      background: #fff; border-right: 1px solid rgba(0,0,0,0.06); border-bottom: 1px solid rgba(0,0,0,0.06);
+      transform: rotate(45deg) skew(8deg, 8deg); border-bottom-right-radius: 0.08em;
+    }
+    .big-hi.on { opacity: 1; scale: 1; }
     .name-intro { font-size: clamp(2.5rem, 7vw, 4rem); font-weight: 300; }
     .beliefs-container { font-size: clamp(1.2rem, 3vw, 1.8rem); font-weight: 300; line-height: 1.8; }
     .belief-header { margin-bottom: 2rem; font-weight: 600; }
@@ -98,7 +130,7 @@
     .skip-intro {
       position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
       background: none; border: 1px solid var(--ring-strong); border-radius: 999px;
-      padding: 6px 14px; font-size: 0.9rem; color: var(--muted); cursor: pointer;
+      padding: 6px 14px; font-size: 0.9rem; color: var(--muted); cursor: pointer; white-space: nowrap;
       transition: color .2s, border-color .2s;
     }
     .skip-intro:hover { color: var(--ink); border-color: rgba(0,0,0,0.3); }
@@ -341,6 +373,7 @@
       .nav-links a::after { bottom: 8px; right: auto; width: 1.5rem; }
       .beliefs-container { text-align: left; padding: 0 1rem; }
       html.intro #animation-container { align-items: flex-start; padding-top: 15vh; }
+      #scene2 { align-self: center; margin-top: -15vh; }   /* keep "i'm alex" centred, where the big "hi" just was */
       h1 { font-size: 2rem; margin-bottom: 1.25rem; }
       .lede { font-size: 1.12rem; }
       .work-item { grid-template-columns: 1fr; }
@@ -584,7 +617,11 @@
 
   <script>
     const CONFIG = {
-      GREETING_WORD_DURATION: 420,
+      WORLD_SWEEP: 800,        // ms for the dotted world to sweep in, west to east
+      BUBBLE_STAGGER: 110,     // ms between each hello bubble popping up
+      BUBBLE_HOLD: 1300,       // ms all the bubbles stay up together
+      MERGE: 900,              // ms for the bubbles to drift together into one "hi"
+      HI_HOLD: 700,            // ms the big "hi" stays before the intro moves on
       NAME_DURATION: 1300,
       BELIEF_STAGGER_DELAY: 1000,
       BELIEF_READ_TIME: 1800,
@@ -593,6 +630,76 @@
     };
 
     const greetings = ['hi','salut','hola','olá','привет','здраво','merhaba','hallo','你好','ciao','hej','أهلا','سلام','salom','përshëndetje','silav'];
+    // Dotted world for the intro, 3° per dot from lat 81 to -55 and lon -169.5 to 178.5.
+    // 'o' = land, 'x' = a country Alex has visited, '.' = sea. Generated from data/countries-110m shapes.
+    const WORLD_DOTS = `
+...........................xxxxxxxxooooooooooooooooo....................................x............................
+...................x...xx...xxx..ooooooooooooooooo...........oo.o.........................x..........................
+...................xxx...xxxxx........oooooooooooo..........................x.........xxxxxxxxx........xx.x..........
+...............xxxxxxx.xx..xxxxx.......oooooooooo.........................xx....x.xxxxxxxxxxxxxxxxxx...xxxx..........
+..xxxxxxxxx.xxxxxx.xx.x...x.xx.xxx......oooooooo...............ooooxx........xx.x.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.xxx
+.xxxxxxxxxxxxxxxxxxxxxxxxxxx....xx.x...oooooo....ooo.........oxxxooxx..xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+x.xxxxxxxxxxxxxxxxxxxxxxxxx......x......ooo................ooxx.oooxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+.xxxxxxx..xxxxxxxxxxxxxxx......xxx.x.......................ooxx....xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..xx....
+....xx.......xxxxxxxxxxxxxx....xxxxxx..................x.....x..ooxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx......xx......
+..............xxxxxxxxxxxxxxxx.xxxxxxx................o.x...xxooooooxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx....x.......
+..............xxxxxxxxxxxxxxxxxxxxxxx..................xx.oxxxoooooooxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx............
+...............xxxxxxxxxxxxxxxxxxxx..xx.................xxxxxxxxxoooooxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx............
+................xxxxxxxxxxxxxxxxxxxx.....................xxxx.xxooo.xxxxx.xxxxxxxxxxxxxxxxxxxxxxxxxxxxx.x............
+................xxxxxxxxxxxxxxxxx.....................xxxx...x.oox..x..xx.xxxxxxxxxxxxxxxxxxxxxxxxxx.................
+................xxxxxxxxxxxxxxxx......................xxx.....x.o.xxxxxxx..xxxxxxxxxxxxxxxxxxxxx...o.................
+................xxxxxxxxxxxxxxxx.........................xxxx........ooxoooooxooooxxxxxxxxxxxxxxx..x..xx.............
+..................xxxxxxxxxxxxx.......................xxxxxxx........oxxooooooooooxxxxxxxxxxxxxxx...x................
+..................xxxxxxxxx.xx........................xxxxxxoooooooooooox.oooooooxxxoxxxxxxxxxxxxx...................
+...................xxxxxx...........................xxxxxxxxoooooooo.ooooo.oooooxxxxxoxoxoxxxxxxx....................
+.....................xxx............................xoooxxxxxoooooooo.oooooo...oxxxxxxxxooxxxxxx.o...................
+......................xxx..x...x...................ooooooxxxooooooooo.ooooooo...xxxxxx..oooxx........................
+.......................xxxxo...o....................oooooooooooooooooo.ooooo.....xxxx...ooxx.....o...................
+..........................ooo......................xxooooooooooooooooo.ooo........xx......xxx....o...................
+............................o.......................oooooooooooooooooxx...........xx.......xx........................
+.............................oo.ooooo................oooooooooooooooxxxxoo...........................................
+...............................ooooooo...............oooo..ooooooooooxxxo.................x..........................
+...............................oooooooxx....................oooooooxxoooo................o....xo.....................
+..............................oooooooooo....................oooooooxooo...................oo.ooo.....................
+..............................oxxxoooooooooo................oooooooooo.....................o..oo.o...ooo...o.........
+..............................xxxoooooooooooo................ooooooooo......................o..........ooo...........
+...............................xxoooooooooooo................ooooooooo..................................o.o..........
+...............................xxxoooooooooo..................oooooooo...............................oo.o............
+................................xxoooooooooo.................oooooooooo..o.........................ooo..o............
+.................................xoooooooooo.................oooooooo...o.........................oooooooo..........o
+..................................ooooooooo..................oooooooo...o.......................ooooooooooo..........
+..................................oxxooooo....................ooooooo...o......................ooooooooooooo.........
+.................................oxxxoooo.....................oooooo...........................ooooooooooooo.........
+.................................oxxxxoo.......................oooo............................ooooooooooooo.........
+.................................oxxxxo........................ooo..............................oo....oooooo.........
+.................................oxxxx.................................................................oooo..........
+.................................xxx...............................................................................o.
+................................oxx......................................................................o........o..
+................................oxx..............................................................................o...
+................................oxx..................................................................................
+................................ox...................................................................................
+.................................ox..................................................................................
+`.trim().split('\n');
+    // Where each hello is spoken (lon, lat), in the same order as greetings.
+    const HELLO_PLACES = [
+      [-73, 41.6],   // hi: Connecticut
+      [2.4, 46.6],   // salut: France
+      [-75.5, -10.5], // hola: Peru
+      [-50, -12],    // olá: Brazil
+      [97, 61],      // привет: Siberia
+      [20.5, 44.8],  // здраво: Serbia
+      [32.9, 39.9],  // merhaba: Türkiye
+      [10.4, 51.2],  // hallo: Germany
+      [116.4, 39.9], // 你好: China
+      [12.5, 41.9],  // ciao: Italy
+      [18.1, 59.3],  // hej: Sweden
+      [2.6, 30],     // أهلا: Algeria
+      [51.4, 35.7],  // سلام: Iran
+      [69.2, 41.3],  // salom: Uzbekistan
+      [19.8, 41.3],  // përshëndetje: Albania
+      [43.0, 36.9]   // silav: Duhok, Iraqi Kurdistan
+    ];
+
     const beliefs = [
       'tech in service of all people',
       'using language to experiment and connect and entertain and convince',
@@ -1078,18 +1185,193 @@
       async playScene1() {
         const scene = document.getElementById('scene1');
         const dotFill = document.querySelector('#progress-dots .dot-fill');
-        scene.classList.add('active');
-        for (let i = 0; i < greetings.length; i++) {
-          if (this.isStopped) return;
-          const w = document.createElement('div');
-          w.className = 'greeting-word';
-          w.textContent = greetings[i];
-          scene.replaceChildren(w);
-          if (dotFill) dotFill.style.width = ((i + 1) / greetings.length) * 100 + '%';
-          await this.delay(CONFIG.GREETING_WORD_DURATION);
+        const W = window.innerWidth, H = window.innerHeight;
+        const portrait = W / H < 1;
+        const padTop = 24, padBottom = 120, padX = 12;   // keep clear of the dots + skip button
+        scene.classList.add('world');
+        scene.replaceChildren();
+
+        // --- the map: crop to Americas→East Asia on tall screens so it isn't a sliver
+        const rowsN = WORLD_DOTS.length;
+        const i0 = portrait ? 21 : 0, i1 = portrait ? 100 : WORLD_DOTS[0].length;   // dot columns shown
+        const colsN = i1 - i0;
+        const availH = H - padTop - padBottom;
+        const cell = Math.min((W - 2 * padX) / colsN, availH * (portrait ? 0.45 : 0.92) / rowsN);
+        const mapW = cell * colsN, mapH = cell * rowsN;
+        const mapLeft = (W - mapW) / 2, mapTop = padTop + (availH - mapH) * (portrait ? 0.5 : 0.45);
+        const project = (lon, lat) => [mapLeft + ((lon + 169.5) / 3 - i0 + 0.5) * cell, mapTop + ((81 - lat) / 3 + 0.5) * cell];
+
+        const dpr = window.devicePixelRatio || 1;
+        const canvas = document.createElement('canvas');
+        canvas.className = 'world-dots';
+        canvas.width = W * dpr; canvas.height = H * dpr;
+        canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        const r = Math.max(1, cell * 0.28);
+        const dots = [];
+        WORLD_DOTS.forEach((row, j) => {
+          for (let i = i0; i < i1; i++) {
+            if (row[i] === '.') continue;
+            dots.push({ x: mapLeft + (i - i0 + 0.5) * cell, y: mapTop + (j + 0.5) * cell, v: row[i] === 'x' });
+          }
+        });
+        // Draw the dots up to a soft edge that sweeps from west to east, like the sun coming up.
+        const edge = Math.max(80, mapW * 0.18);
+        const drawDots = t => {
+          const front = mapLeft - edge + t * (mapW + 2 * edge);
+          ctx.clearRect(0, 0, W, H);
+          for (const d of dots) {
+            const a = Math.min(1, Math.max(0, (front - d.x) / edge));
+            if (!a) continue;
+            const e = a * a * (3 - 2 * a);   // smoothstep
+            ctx.fillStyle = d.v ? `rgba(224,83,61,${0.38 * e})` : `rgba(17,17,17,${0.13 * e})`;
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, r * (0.6 + 0.4 * e), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        };
+        const sweep = () => new Promise(done => {
+          const start = performance.now();
+          const frame = now => {
+            const t = Math.min(1, (now - start) / CONFIG.WORLD_SWEEP);
+            drawDots(t);
+            if (t < 1 && !this.isStopped) requestAnimationFrame(frame); else done();
+          };
+          requestAnimationFrame(frame);
+        });
+        scene.appendChild(canvas);
+
+        // --- leader lines + anchor dots
+        const NS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('class', 'world-lines');
+        scene.appendChild(svg);
+
+        // --- bubbles, measured so they can be laid out without overlapping
+        const palette = ['var(--pink)', 'var(--blue)', 'var(--peach)', 'var(--mint)', 'var(--orange)'];
+        const dotColors = ['#e58bb5', '#6da7e0', '#e3a571', '#5fc4a0', '#e0a43d'];
+        const fontPx = portrait ? Math.max(14, Math.min(18, W / 25)) : Math.max(14, Math.min(24, W / 52, H / 26));
+        const bubbles = greetings.map((g, k) => {
+          const el = document.createElement('div');
+          el.className = 'hello-bubble';
+          el.textContent = g;
+          el.style.fontSize = fontPx + 'px';
+          el.style.setProperty('--b', palette[k % palette.length]);
+          scene.appendChild(el);
+          const [ax, ay] = project(...HELLO_PLACES[k]);
+          return { el, k, ax, ay, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0 };
+        });
+
+        // Wide screens: each bubble starts just above its place on the map, then a relaxation
+        // nudges overlapping bubbles apart. Tall screens: the map is a strip, so bubbles sit in
+        // tidy rows above it, each row spread west→east so every bubble is roughly over its place.
+        bubbles.forEach((b, k) => {
+          b.tx = b.ax; b.ty = b.ay - b.h * 1.3;
+          b.x = b.tx + Math.cos(k * 2.399963) * 4; b.y = b.ty + Math.sin(k * 2.399963) * 4;
+        });
+        if (portrait) {
+          const byX = [...bubbles].sort((p, q) => p.ax - q.ax);
+          const gapX = 8, rowGap = 10, usable = W - 2 * padX;
+          const total = byX.reduce((t, b) => t + b.w + gapX, 0);
+          const R = Math.max(3, Math.ceil(total / (usable * 0.85)));
+          const rowsB = [...Array(R)].map(() => []);
+          byX.forEach((b, idx) => rowsB[idx % R].push(b));   // round-robin keeps each row spanning west→east
+          const rowH = Math.max(...bubbles.map(b => b.h)) + rowGap;
+          const blockH = R * rowH;
+          // centre bubbles + gap + map as one group, then move the map (and its anchors) down
+          const groupTop = padTop + Math.max(0, (availH - (blockH + 28 + mapH)) / 2);
+          const newMapTop = groupTop + blockH + 28;
+          const shift = newMapTop - mapTop;
+          bubbles.forEach(b => { b.ay += shift; });
+          canvas.style.translate = `0 ${shift}px`;
+          // Within a row, put each bubble right above its place, then slide neighbours apart
+          // only as much as needed (and back inside the screen), so the lines drop nearly straight.
+          rowsB.forEach((row, ri) => {
+            row.forEach(b => { b.x = b.ax; b.y = groupTop + ri * rowH + b.h / 2; });
+            for (let pass = 0; pass < 6; pass++) {
+              for (let q = 1; q < row.length; q++) {   // push right
+                const min = row[q - 1].x + row[q - 1].w / 2 + gapX + row[q].w / 2;
+                if (row[q].x < min) row[q].x = min;
+              }
+              const last = row[row.length - 1], over = last.x + last.w / 2 - (W - padX);
+              if (over > 0) last.x -= over;
+              for (let q = row.length - 2; q >= 0; q--) {   // push left
+                const max = row[q + 1].x - row[q + 1].w / 2 - gapX - row[q].w / 2;
+                if (row[q].x > max) row[q].x = max;
+              }
+              const first = row[0], under = padX - (first.x - first.w / 2);
+              if (under > 0) first.x += under;
+            }
+          });
         }
-        await this.delay(300);
+        const M = 6, minX = padX, maxX = W - padX, minY = padTop, maxY = H - padBottom;
+        for (let it = 0; it < (portrait ? 0 : 600); it++) {
+          for (let a = 0; a < bubbles.length; a++) for (let c = a + 1; c < bubbles.length; c++) {
+            const p = bubbles[a], q = bubbles[c];
+            const ox = (p.w + q.w) / 2 + M - Math.abs(p.x - q.x);
+            const oy = (p.h + q.h) / 2 + M - Math.abs(p.y - q.y);
+            if (ox > 0 && oy > 0) {
+              if (ox < oy * 1.6) { const s = (p.x < q.x ? -1 : 1) * ox / 2; p.x += s; q.x -= s; }
+              else { const s = (p.y < q.y ? -1 : 1) * oy / 2; p.y += s; q.y -= s; }
+            }
+          }
+          bubbles.forEach(b => {
+            b.x += (b.tx - b.x) * (it < 520 ? 0.015 : 0); b.y += (b.ty - b.y) * (it < 520 ? 0.015 : 0);   // last passes: only separate
+            b.x = Math.min(maxX - b.w / 2, Math.max(minX + b.w / 2, b.x));
+            b.y = Math.min(maxY - b.h / 2, Math.max(minY + b.h / 2, b.y));
+          });
+        }
+        bubbles.forEach(b => {
+          b.el.style.translate = `${b.x - b.w / 2}px ${b.y - b.h / 2}px`;
+          const line = document.createElementNS(NS, 'line');
+          line.setAttribute('x1', b.ax); line.setAttribute('y1', b.ay);
+          line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+          const dot = document.createElementNS(NS, 'circle');
+          dot.setAttribute('cx', b.ax); dot.setAttribute('cy', b.ay);
+          dot.setAttribute('r', Math.max(2.5, cell * 0.45));
+          dot.setAttribute('fill', dotColors[b.k % dotColors.length]);
+          svg.append(line, dot);
+          b.line = line; b.dot = dot;
+        });
+
+        const bigHi = document.createElement('div');
+        bigHi.className = 'big-hi';
+        bigHi.textContent = greetings[0];
+        scene.appendChild(bigHi);
+
+        // --- choreography
+        scene.classList.add('active');
+        sweep();
+        await this.delay(CONFIG.WORLD_SWEEP * 0.55);   // first bubbles pop while the map is still arriving
+        for (let i = 0; i < bubbles.length; i++) {
+          if (this.isStopped) return;
+          const b = bubbles[i];
+          b.line.classList.add('on'); b.dot.classList.add('on'); b.el.classList.add('on');
+          if (dotFill) dotFill.style.width = ((i + 1) / bubbles.length) * 100 + '%';
+          await this.delay(CONFIG.BUBBLE_STAGGER);
+        }
+        await this.delay(CONFIG.BUBBLE_HOLD);
+        if (this.isStopped) return;
+
+        // Everyone drifts to the middle and becomes one big "hi".
+        scene.classList.add('merged');
+        const cx = W / 2, cy = H * 0.46;
+        // a quick ripple: nearest bubbles set off first, so they flow in rather than all jump at once
+        [...bubbles].sort((p, q) => Math.hypot(p.x - cx, p.y - cy) - Math.hypot(q.x - cx, q.y - cy))
+          .forEach((b, idx) => {
+            const delay = idx * 22 + 'ms';
+            b.el.style.transitionDelay = `calc(.4s + ${delay}), ${delay}, ${delay}`;   // opacity, scale, translate
+            b.el.style.translate = `${cx - b.w / 2}px ${cy - b.h / 2}px`;
+            b.el.classList.add('gone');
+          });
+        await this.delay(CONFIG.MERGE * 0.55);
+        bigHi.classList.add('on');
+        await this.delay(CONFIG.MERGE * 0.45 + CONFIG.HI_HOLD);
         scene.classList.remove('active');
+        await this.delay(550);                         // let the fade finish before tidying up
+        scene.classList.remove('world', 'merged');
+        scene.replaceChildren();
       }
       async playScene(id, ms) {
         if (this.isStopped) return;
