@@ -4,7 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>alex says hi</title>
-  <link rel="icon" href="aj.png" type="image/png" />
+  <meta property="og:title" content="alex says hi" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="pics/web/janss.jpg" />
+  <meta name="theme-color" content="#faf8f6" />
+  <link rel="icon" href="pics/aj.png" type="image/png" />
+  <script>
+    // Decide before first paint whether the intro plays, so there is no flash.
+    (function () {
+      var d = document.documentElement;
+      d.classList.add('js');
+      var seen = false;
+      try { seen = localStorage.getItem('aj-intro-seen') === '1'; } catch (e) {}
+      var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var deepLink = location.hash.length > 1 || /skipintro/.test(location.search);
+      var replay = /intro/.test(location.search) && !/skipintro/.test(location.search);
+      if (replay || (!seen && !reduce && !deepLink)) d.classList.add('intro');
+    })();
+  </script>
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -12,322 +29,337 @@
     crossorigin=""
   />
   <style>
+    :root {
+      --bg: #faf8f6;
+      --ink: #111;
+      --ink-2: #3d3d3d;
+      --muted: #6b6b6b;
+      --ring: rgba(0,0,0,0.08);
+      --ring-strong: rgba(0,0,0,0.14);
+      --card: #fff;
+      --focus: #2e5aac;
+      --pink: #ffe8f3;   --pink-2: #fbdcec;
+      --blue: #e8f3ff;   --blue-2: #d6eaff;
+      --peach: #fff3e8;  --peach-2: #fbe6d2;
+      --mint: #e8fff7;   --mint-2: #d2f8ea;
+      --orange: #ffedcc; --orange-2: #ffdfb0;
+      --visited: #e0533d;
+      --visited-2: #b8371f;
+      --land: #ece6dc;
+      --sea: #eef4fa;
+      --nav-h: 72px;
+      --ease: cubic-bezier(.2,.7,.2,1);
+    }
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { scroll-padding-top: calc(var(--nav-h) + 16px); }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-      background-color: #faf8f6; color: #111; overflow-x: hidden; line-height: 1.6;
+      background-color: var(--bg); color: var(--ink); overflow-x: hidden; line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
     }
+    html.intro body { overflow: hidden; }
+    a { color: inherit; }
+    button { font: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-    /* Intro overlay*/
-    #animation-container {
-      position: fixed; inset: 0; width: 100vw; height: 100vh;
+    /* ---------- Intro overlay ---------- */
+    #animation-container { display: none; }
+    html.intro #animation-container {
+      position: fixed; inset: 0;
       display: flex; justify-content: center; align-items: center;
-      background-color: #faf8f6; z-index: 1000; transition: opacity 0.75s ease;
+      background-color: var(--bg); z-index: 1000; transition: opacity 0.6s ease;
       cursor: pointer;
     }
     #animation-container.hidden { opacity: 0; pointer-events: none; }
-    .scene { position: absolute; text-align: center; width: 90%; max-width: 800px; opacity: 0; transition: opacity 0.75s ease; }
+    .scene { position: absolute; text-align: center; width: 90%; max-width: 800px; opacity: 0; transition: opacity 0.5s ease; }
     .scene.active { opacity: 1; }
-
     .greeting-word {
       font-size: clamp(3rem, 8vw, 5rem); font-weight: 300; opacity: 0;
       transform: rotateX(-90deg); transform-origin: bottom;
-      animation: flipIn 0.6s ease forwards;
+      animation: flipIn 0.5s ease forwards;
     }
     @keyframes flipIn { to { opacity: 1; transform: rotateX(0);} }
-
     .name-intro { font-size: clamp(2.5rem, 7vw, 4rem); font-weight: 300; }
     .beliefs-container { font-size: clamp(1.2rem, 3vw, 1.8rem); font-weight: 300; line-height: 1.8; }
     .belief-header { margin-bottom: 2rem; font-weight: 600; }
     .belief-item { opacity: 0; margin: 0.5rem 0; animation: fadeInUp 0.75s ease forwards; }
     @keyframes fadeInUp { from { opacity: 0; transform: translateY(10px);} to { opacity: 1; transform: translateY(0);} }
     .reach-out { font-size: clamp(1.3rem, 3.5vw, 2rem); font-weight: 300; line-height: 1.8; padding: 0 1rem; }
-    
     #progress-dots {
-      position: absolute;
-      bottom: 60px; /* Position it above the skip hint */
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      gap: 12px;
-      z-index: 1001;
-      align-items: center; /* Ensures dots align nicely */
+      position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 12px; align-items: center;
     }
+    .dot, .dot-container { width: 10px; height: 10px; border-radius: 50%; background-color: rgba(0,0,0,0.15); flex-shrink: 0; }
+    .dot { transition: background-color 0.4s ease; }
+    .dot.filled { background-color: rgba(0,0,0,0.7); }
+    .dot-container { overflow: hidden; }
+    .dot-fill { width: 0%; height: 100%; background-color: rgba(0,0,0,0.7); transition: width 0.25s ease-out; }
+    .skip-intro {
+      position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%);
+      background: none; border: 1px solid var(--ring-strong); border-radius: 999px;
+      padding: 6px 14px; font-size: 0.9rem; color: var(--muted); cursor: pointer;
+      transition: color .2s, border-color .2s;
+    }
+    .skip-intro:hover { color: var(--ink); border-color: rgba(0,0,0,0.3); }
 
-    /* Style for the simple dots (2, 3, 4) */
-    .dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background-color: rgba(0,0,0,0.15); /* Unfilled dot color */
-      transition: background-color 0.5s ease;
-      flex-shrink: 0; /* Prevents shrinking */
+    /* ---------- Nav ---------- */
+    nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 999;
+      background-color: rgba(250,248,246,0.88);
+      -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: saturate(1.4) blur(10px);
+      padding: 0 2rem; height: var(--nav-h); border-bottom: 1px solid var(--ring);
     }
-    .dot.filled {
-      background-color: rgba(0,0,0,0.7); /* Filled dot color */
+    .nav-container { max-width: 860px; height: 100%; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.1rem; font-weight: 600; text-decoration: none; letter-spacing: -0.01em; }
+    .logo:hover { opacity: 0.7; }
+    .nav-links { display: flex; gap: 1.75rem; list-style: none; }
+    .nav-links a {
+      color: var(--ink); text-decoration: none; font-size: 1.05rem; position: relative; padding: 4px 0;
+      transition: opacity 0.2s;
     }
-
-    /* New styles for the first (progressive) dot */
-    .dot-container {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background-color: rgba(0,0,0,0.15); /* Unfilled bg */
-      overflow: hidden; /* This is key */
-      flex-shrink: 0; /* Prevents shrinking */
-    }
-
-    .dot-fill {
-      width: 0%; /* Starts at 0 */
-      height: 100%; /* Fills parent vertically */
-      background-color: rgba(0,0,0,0.7); /* Filled color */
-      /* Fill animation speed */
-      transition: width 0.4s ease-out; 
-    }
-
-    .skip-hint { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 0.95rem; opacity: 0.6; }
-
-    /* Nav */
-    nav { position: fixed; top: 0; left: 0; right: 0; background-color: #faf8f6; z-index: 999;
-      padding: 1.5rem 2rem; border-bottom: 1px solid rgba(0,0,0,0.1); display: none;
-    }
-    nav.visible { display: block; }
-    .nav-container { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
-    .nav-links { display: flex; gap: 2rem; list-style: none; }
-    .nav-links a { color: #111; text-decoration: none; font-size: 1.1rem; transition: opacity 0.3s; }
     .nav-links a:hover { opacity: 0.6; }
-    .hamburger { display: none; flex-direction: column; cursor: pointer; gap: 4px; }
-    .hamburger span { width: 25px; height: 2px; background-color: #111; transition: all 0.3s; }
-    .hamburger.active span:nth-child(1) { transform: rotate(45deg) translate(5px, 5px); }
-    .hamburger.active span:nth-child(2) { opacity: 0; }
-    .hamburger.active span:nth-child(3) { transform: rotate(-45deg) translate(7px, -6px); }
+    .nav-links a::after {
+      content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; border-radius: 2px;
+      background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .3s var(--ease);
+    }
+    .nav-links a[aria-current="page"]::after { transform: scaleX(1); }
+    .hamburger {
+      display: none; flex-direction: column; justify-content: center; gap: 5px;
+      width: 44px; height: 44px; margin-right: -10px; padding: 10px; background: none; border: 0; cursor: pointer;
+    }
+    .hamburger span { display: block; width: 24px; height: 2px; background-color: var(--ink); transition: transform .3s var(--ease), opacity .2s; }
+    .hamburger[aria-expanded="true"] span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+    .hamburger[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+    .hamburger[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
-    /* Main/Section */
-    main { display: none; padding-top: 80px; min-height: 100vh; max-width: 1200px; margin: 0 auto; padding-left: 2rem; padding-right: 2rem; }
-    main.visible { display: block; }
+    /* ---------- Main / sections ---------- */
+    main { padding: calc(var(--nav-h) + 2.5rem) 2rem 3rem; min-height: 100vh; max-width: 860px; margin: 0 auto; }
+    .js .section { display: none; }
+    .js .section.active { display: block; animation: fadeIn 0.45s var(--ease); }
+    .section + .section { margin-top: 4rem; } /* only matters without JS */
+    .js .section + .section { margin-top: 0; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-    .section { display: none; animation: fadeIn 0.75s ease; }
-    .section.active { display: block; }
-    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    h1 { font-size: 2.5rem; font-weight: 300; margin-bottom: 1.5rem; letter-spacing: -0.02em; }
+    h2.sub-head {
+      font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+      font-weight: 600; margin: 3rem 0 1rem;
+    }
+    .lede { font-size: 1.25rem; line-height: 1.65; color: var(--ink-2); margin-bottom: 2.5rem; max-width: 640px; }
+    /* ---------- Work ---------- */
+    .timeline { list-style: none; }
+    .work-item {
+      display: grid; grid-template-columns: 150px 1fr; gap: 0.25rem 1.5rem;
+      padding: 1.25rem 0; border-top: 1px solid var(--ring);
+    }
+    .work-item:first-child { border-top: none; padding-top: 0; }
+    .work-dates { color: var(--muted); font-size: 0.92rem; padding-top: 0.2rem; font-variant-numeric: tabular-nums; }
+    .work-role { font-size: 1.15rem; font-weight: 600; line-height: 1.4; }
+    .work-org { color: var(--muted); font-weight: 400; }
+    .work-body { color: var(--ink-2); margin-top: 0.35rem; }
+    .work-body ul { margin: 0.35rem 0 0 1.1rem; }
+    .work-body li { margin: 0.25rem 0; }
+    .research-grid { display: grid; gap: 1rem; }
+    .research-card {
+      background: var(--card); border: 1px solid var(--ring); border-radius: 12px; padding: 1.1rem 1.25rem;
+    }
+    .research-card h3 { font-size: 1.05rem; font-weight: 600; margin-bottom: 0.35rem; }
+    .research-card p { color: var(--ink-2); }
+    .research-card ul { margin: 0.25rem 0 0 1.1rem; color: var(--ink-2); }
+    .research-card li { margin: 0.2rem 0; }
+    .edu-meta { color: var(--muted); font-size: 0.95rem; }
 
-    h1 { font-size: 2.5rem; font-weight: 300; margin-bottom: 2rem; }
-
-    /* Work Section*/
-    .work-item { margin-bottom: 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid rgba(0,0,0,0.1); }
-    .work-item:last-child { border-bottom: none; }
-    .work-title { font-size: 1.3rem; font-weight: 600; margin-bottom: 0.5rem; }
-    .work-description { color: #4a4a4a; line-height: 1.8; white-space: pre-line; }
-
-    /* Dropdowns */
+    /* ---------- Accordions ---------- */
     .dropdown {
-      border: 1px solid rgba(0,0,0,0.08);
-      border-radius: 12px;
-      background: #fff;
-      overflow: hidden;
-      margin-bottom: 1.2rem;
+      border: 1px solid var(--ring); border-radius: 14px; background: var(--card);
+      overflow: hidden; margin-bottom: 1rem; transition: box-shadow .3s ease;
     }
+    .dropdown.open { box-shadow: 0 8px 28px rgba(0,0,0,0.06); }
     .dropdown-header {
-      padding: 1rem 1.25rem;
-      font-weight: 600;
-      cursor: pointer;
-      user-select: none;
-      transition: background 0.3s;
+      width: 100%; display: flex; align-items: center; gap: 0.75rem; text-align: left;
+      padding: 1rem 1.25rem; font-weight: 600; font-size: 1.02rem; cursor: pointer; border: 0;
+      background: var(--h, #f3f3f3); transition: background .2s;
     }
-    
-    #languages .dropdown-header { background: #ffe8f3; }
-    #languages .dropdown-header:hover { background: #fbe0ee; }
-    #travels .dropdown-header { background: #e8f3ff; }
-    #travels .dropdown-header:hover { background: #dcefff; }
-    #misc .dropdown-header { background: #fff3e8; }
-    #misc .dropdown-header:hover { background: #fbead8; }
-    #writing .dropdown-header { background: #e8fff7; }
-    #writing .dropdown-header:hover { background: #d8fcef; }
-    /* Food Reviews Dropdown Color (Pastel Orange) */
-    #food-reviews .dropdown-header { background: #ffedcc; }
-    #food-reviews .dropdown-header:hover { background: #ffdfb3; }
-    
-    .dropdown-content {
-      height: 0;
-      overflow: hidden;
-      transition: height 0.7s ease;
-    }
-    .dropdown.open .dropdown-content {
-      overflow: visible;
-    }
-    
-    /* Food Review Styles */
-    .food-review-container {
-      min-height: 200px;
-      position: relative;
-    }
-    
-    .food-review-button {
-      background-color: #ffedcc; /* Pastel orange matching tab */
-      color: #111; /* Dark text for readability */
-      border: 1px solid rgba(0,0,0,0.08);
-      padding: 10px 20px;
-      font-size: 0.95rem;
-      border-radius: 4px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      font-weight: 500;
-      margin-bottom: 1.5rem;
-    }
-    
-    .food-review-button:hover {
-      background-color: #ffdfb3; /* Slightly darker pastel on hover */
-      transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-    }
-    
-    .food-review-button:active {
-      transform: translateY(0);
-    }
-    
-    .food-review-card {
-      opacity: 0;
-      animation: fadeIn 0.4s forwards;
-    }
-    
-    .review-restaurant {
-      font-size: 1.4rem;
-      font-weight: 600;
-      color: #111;
-      text-align: center;
-      margin-bottom: 0.5rem;
-    }
-    
-    .review-location {
-      text-align: center;
-      color: #666;
-      font-size: 0.95rem;
-      margin-bottom: 0.75rem;
-      background: #ffedcc;
-      padding: 4px 12px;
-      border-radius: 4px;
-      display: inline-block;
-      width: 100%;
-    }
-    
-    .review-meta {
-      text-align: center;
-      font-size: 0.95rem;
-      color: #111;
-      margin-bottom: 1.5rem;
-      padding-bottom: 1.5rem;
-      border-bottom: 1px solid rgba(0,0,0,0.1);
-    }
-    
-    .review-meta span {
-      margin: 0 0.5rem;
-    }
-    
-    .review-grade {
-      color: #ff6b35;
-      font-weight: 600;
-    }
-    
-    .review-foods {
-      margin-bottom: 1.5rem;
-    }
-    
-    .review-foods-title {
-      font-weight: 600;
-      margin-bottom: 0.75rem;
-      color: #111;
-    }
-    
-    .food-item {
-      display: flex;
-      justify-content: space-between;
-      padding: 0.35rem 0;
-      font-size: 0.95rem;
-      color: #333;
-    }
-    
-    .food-rating {
-      font-weight: 500;
-      color: #ff6b35;
-    }
-    
-    .review-text {
-      line-height: 1.75;
-      color: #333;
-      font-size: 0.98rem;
-      text-indent: 2em;
-      text-align: justify;
-    }
-    
-    .review-empty {
-      text-align: center;
-      padding: 2rem;
-      color: #666;
-    }
+    .dropdown-header:hover { background: var(--h2, #eaeaea); }
+    .dropdown-header:focus-visible { outline-offset: -3px; border-radius: 14px; }
+    .dropdown-title { flex: 1; }
+    .chev { width: 18px; height: 18px; flex-shrink: 0; transition: transform .3s var(--ease); opacity: 0.6; }
+    .dropdown.open .chev { transform: rotate(180deg); }
+    #languages    { --h: var(--pink);   --h2: var(--pink-2); }
+    #travels      { --h: var(--blue);   --h2: var(--blue-2); }
+    #misc         { --h: var(--peach);  --h2: var(--peach-2); }
+    #writing      { --h: var(--mint);   --h2: var(--mint-2); }
+    #food-reviews { --h: var(--orange); --h2: var(--orange-2); }
 
-    /* Map/Leaflet */
+    .dropdown-content { display: grid; grid-template-rows: 1fr; }
+    .js .dropdown-content { grid-template-rows: 0fr; transition: grid-template-rows .32s var(--ease); }
+    .js .dropdown.open .dropdown-content { grid-template-rows: 1fr; }
+    .dropdown-inner { min-height: 0; overflow: hidden; }
+    .dropdown-body { padding: 1.1rem 1.25rem 1.35rem; }
+
+    /* languages */
+    .lang-row { display: grid; grid-template-columns: 170px 1fr; gap: 0.25rem 1rem; padding: 0.45rem 0; border-top: 1px dashed var(--ring); }
+    .lang-row:first-child { border-top: 0; }
+    .lang-level { font-weight: 600; }
+    .lang-level small { display: block; font-weight: 400; color: var(--muted); font-size: 0.82rem; }
+    .lang-list { color: var(--ink-2); }
+
+    /* misc */
+    .misc-list { list-style: none; display: grid; gap: 0.6rem; }
+    .misc-list li { padding-left: 1.6rem; position: relative; }
+    .misc-list li::before { content: '✦'; position: absolute; left: 0.2rem; top: 0.05rem; color: #e3a571; font-size: 0.85rem; }
+    .dog { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .dog img { height: 150px; width: auto; border-radius: 10px; transform: rotate(-2deg); box-shadow: 0 6px 16px rgba(0,0,0,0.12); transition: transform .3s var(--ease); }
+    .dog img:hover { transform: rotate(1.5deg) scale(1.03); }
+
+    /* writing */
+    .writing-list { display: grid; gap: 0.6rem; margin: 0.75rem 0 1rem; }
+    .writing-link {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+      padding: 0.7rem 0.9rem; border-radius: 10px; border: 1px solid var(--ring); text-decoration: none;
+      transition: background .2s, transform .2s var(--ease);
+    }
+    .writing-link:hover { background: var(--mint); transform: translateX(3px); }
+    .writing-link span:first-child { font-weight: 600; }
+    .writing-link small { color: var(--muted); white-space: nowrap; }
+    .more-link { font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--ring-strong); }
+    .more-link:hover { border-color: var(--ink); }
+
+    /* ---------- Travel map ---------- */
     #map {
-      width: 100%;
-      height: 520px;
-      border: 1px solid rgba(0,0,0,0.06);
-      border-radius: 8px;
+      width: 100%; height: 460px; border-radius: 12px; border: 1px solid var(--ring);
+      background: var(--sea); z-index: 0;
     }
-    .hint { opacity: 0.7; font-size: 0.9rem; margin-top: 0.5rem; }
-
-    .hovercard .leaflet-popup-content-wrapper {
-      border-radius: 12px;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.18);
-      border: 1px solid rgba(0,0,0,0.06);
+    #map .leaflet-control-attribution { background: rgba(255,255,255,0.7); font-size: 10px; }
+    #map .leaflet-control-zoom a { color: var(--ink); }
+    .map-status { display: grid; place-items: center; height: 100%; color: var(--muted); text-align: center; padding: 1rem; }
+    .country-tip { font-weight: 600; border-radius: 8px; padding: 4px 8px; }
+    .country-label { pointer-events: none; }
+    .country-label span {
+      position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+      font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: #6e2416;
+      text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff;
     }
-    .hovercard .leaflet-popup-content {
-      margin: 12px 14px;
-      width: 240px;
+    .country-label.tiny span { transform: translate(-50%, 6px); }
+
+    .story-pop .leaflet-popup-content-wrapper { border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,0.2); padding: 0; overflow: hidden; }
+    .story-pop .leaflet-popup-content { margin: 0; width: 270px !important; font-size: 0.92rem; line-height: 1.5; }
+    .story-pop a.leaflet-popup-close-button {
+      width: 28px; height: 28px; top: 8px; right: 8px; border-radius: 50%;
+      background: rgba(255,255,255,0.92); color: var(--ink); font: 18px/28px sans-serif; text-align: center; z-index: 2;
     }
-    .tip-wrap { display: grid; gap: 6px; }
-    .tip-title { font-weight: 700; }
-    .tip-img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; display: block; }
-    .tip-story { font-size: 0.9rem; opacity: 0.95; }
+    .story-photo { height: 150px; background: linear-gradient(110deg, #eee 30%, #f6f6f6 50%, #eee 70%) 0 0 / 200% 100%; animation: shimmer 1.2s linear infinite; }
+    .story-photo img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .35s; }
+    .story-photo.loaded { animation: none; background: #eee; }
+    .story-photo.loaded img { opacity: 1; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    .story-text { padding: 12px 14px 4px; }
+    .story-title { font-weight: 700; font-size: 1.02rem; margin-bottom: 4px; padding-right: 24px; }
+    .story-nav { display: flex; justify-content: space-between; padding: 6px 8px 8px; }
+    .story-nav button { background: none; border: 0; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+    .story-nav button:hover { background: var(--blue); color: var(--ink); }
 
-    /* Contact */
-    .contact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.2rem; margin-top: 1rem; }
-    .contact-item { display: flex; align-items: center; gap: 0.9rem; padding: 1rem; border-radius: 12px; background-color: #fff; transition: transform 0.25s ease, box-shadow 0.25s ease; border: 1px solid rgba(0,0,0,0.06); }
-    .contact-item:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,0.08); }
-    .contact-icon { width: 36px; height: 36px; display: grid; place-items: center; }
-    .contact-item a { color: inherit; text-decoration: none; font-weight: 600; }
-    .icon { width: 28px; height: 28px; fill: currentColor; }
+    .country-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 1rem; }
+    .country-chip {
+      background: var(--card); border: 1px solid var(--ring); border-radius: 999px; padding: 0.22rem 0.7rem;
+      font-size: 0.85rem; cursor: pointer; transition: background .15s, border-color .15s, color .15s;
+    }
+    .country-chip:hover { background: var(--blue); }
+    .country-chip[aria-pressed="true"] { background: var(--visited); border-color: var(--visited); color: #fff; }
 
+    /* ---------- Restaurant reviews ---------- */
+    .food-review-button {
+      background-color: var(--orange); border: 1px solid var(--ring); padding: 0.6rem 1.15rem;
+      font-size: 0.95rem; border-radius: 999px; cursor: pointer; font-weight: 600;
+      transition: background .2s, transform .15s var(--ease), box-shadow .2s;
+    }
+    .food-review-button:hover { background-color: var(--orange-2); transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+    .food-review-button:active { transform: translateY(0) rotate(-1deg); }
+    .review-controls { margin-bottom: 1.25rem; }
+    #review-display { transition: opacity .18s ease; min-height: 3rem; }
+    .review-empty { color: var(--muted); padding: 1.5rem 0.5rem; text-align: center; }
+    .review-card { animation: fadeIn 0.35s var(--ease); }
+    .review-head { display: flex; gap: 1rem; align-items: flex-start; justify-content: space-between; }
+    .review-restaurant { font-size: 1.35rem; font-weight: 600; line-height: 1.3; }
+    .review-location { color: var(--muted); font-size: 0.92rem; margin-top: 0.2rem; }
+    .review-tags { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.6rem; }
+    .review-tags span { background: var(--orange); border-radius: 6px; padding: 0.1rem 0.55rem; font-size: 0.85rem; }
+    .grade-stamp {
+      flex-shrink: 0; width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center;
+      font-weight: 800; font-size: 1.5rem; color: var(--g); border: 3px solid var(--g);
+      transform: rotate(-12deg); animation: stamp .4s var(--ease);
+      background: color-mix(in srgb, var(--g) 8%, white);
+    }
+    @keyframes stamp { from { transform: rotate(-30deg) scale(1.6); opacity: 0; } to { transform: rotate(-12deg) scale(1); opacity: 1; } }
+    .review-foods { margin: 1.25rem 0; padding: 0.75rem 0; border-top: 1px solid var(--ring); border-bottom: 1px solid var(--ring); }
+    .review-foods-title { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.35rem; }
+    .food-item { display: flex; justify-content: space-between; gap: 1rem; padding: 0.25rem 0; font-size: 0.95rem; color: var(--ink-2); }
+    .food-rating { font-weight: 700; color: var(--g, #c2571a); }
+    .review-text { line-height: 1.75; color: var(--ink-2); }
+    .review-text:first-child { margin-top: 1rem; }
+
+    /* ---------- Contact ---------- */
+    .contact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
+    .contact-item {
+      display: flex; align-items: center; gap: 0.9rem; padding: 1rem 1.1rem; border-radius: 14px;
+      background-color: var(--card); border: 1px solid var(--ring); text-decoration: none; font-weight: 600;
+      transition: transform 0.25s var(--ease), box-shadow 0.25s ease, border-color .25s;
+      min-width: 0;
+    }
+    .contact-item:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,0.08); border-color: var(--ring-strong); }
+    .contact-item:hover .contact-icon { transform: rotate(-8deg) scale(1.08); }
+    .contact-item .label { overflow-wrap: anywhere; }
+    .contact-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; transition: transform .3s var(--ease); }
+    .contact-item:nth-child(1) .contact-icon { background: var(--pink); }
+    .contact-item:nth-child(2) .contact-icon { background: var(--orange); }
+    .contact-item:nth-child(3) .contact-icon { background: var(--blue); }
+    .contact-item:nth-child(4) .contact-icon { background: var(--mint); }
+    .icon { width: 24px; height: 24px; }
     .self-portrait {
-      display: block;
-      width: 180px;
-      height: 180px;
-      border-radius: 50%;
-      object-fit: cover;
-      margin: 2.5rem auto 0 auto;
-      border: 1px solid rgba(0,0,0,0.08);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+      display: block; width: 180px; height: 180px; border-radius: 50%; object-fit: cover;
+      margin: 3rem auto 0; border: 4px solid #fff; box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+      transition: transform .4s var(--ease);
     }
+    .self-portrait:hover { transform: rotate(-4deg) scale(1.03); }
+
 
     @media (max-width: 768px) {
+      :root { --nav-h: 64px; }
+      nav { padding: 0 1rem; }
+      main { padding: calc(var(--nav-h) + 1.75rem) 1rem 2rem; }
       .hamburger { display: flex; }
       .nav-links {
-        position: absolute; top: 100%; left: 0; right: 0; background-color: #faf8f6;
-        flex-direction: column; padding: 1rem 2rem; border-bottom: 1px solid rgba(0,0,0,0.1);
-        transform: translateY(-100%); opacity: 0; pointer-events: none; transition: all 0.3s ease;
+        position: absolute; top: 100%; left: 0; right: 0; background-color: var(--bg);
+        flex-direction: column; gap: 0; padding: 0.5rem 1rem 1rem; border-bottom: 1px solid var(--ring);
+        box-shadow: 0 12px 24px rgba(0,0,0,0.06);
+        transform: translateY(-8px); opacity: 0; visibility: hidden;
+        transition: transform .25s var(--ease), opacity .2s ease, visibility 0s linear .25s;
       }
-      .nav-links.active { transform: translateY(0); opacity: 1; pointer-events: all; }
+      .nav-links.open { transform: none; opacity: 1; visibility: visible; transition: transform .25s var(--ease), opacity .2s ease; }
+      .nav-links a { display: block; padding: 0.75rem 0; font-size: 1.15rem; }
+      .nav-links a::after { bottom: 8px; right: auto; width: 1.5rem; }
       .beliefs-container { text-align: left; padding: 0 1rem; }
+      html.intro #animation-container { align-items: flex-start; padding-top: 15vh; }
+      h1 { font-size: 2rem; margin-bottom: 1.25rem; }
+      .lede { font-size: 1.12rem; }
+      .work-item { grid-template-columns: 1fr; }
+      .work-dates { order: -1; padding-top: 0; }
+      .lang-row { grid-template-columns: 1fr; }
+      .dropdown-body { padding: 1rem; }
+      #map { height: 460px; }
+      .story-photo { height: 120px; }
+      .grade-stamp { width: 52px; height: 52px; font-size: 1.25rem; }
+    }
 
-      #animation-container {
-        align-items: flex-start;  
-        padding-top: 15vh;     
-        box-sizing: border-box; 
-      }
-      h1 { font-size: 2rem; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
     }
   </style>
 </head>
 <body>
-  <div id="animation-container" aria-label="intro animation (click to skip)">
-    <div class="scene" id="scene1"></div>
+  <div id="animation-container" aria-label="intro animation">
+    <div class="scene" id="scene1" aria-hidden="true"></div>
     <div class="scene" id="scene2"><div class="name-intro">i’m alex</div></div>
     <div class="scene" id="scene3">
       <div class="beliefs-container">
@@ -340,25 +372,25 @@
         reach out for literally any reason. i am happy to talk to anyone with an interesting perspective on their world, their work, or who just wants to chat.
       </div>
     </div>
-    
-    <div id="progress-dots">
-      <div class="dot-container"> <div class="dot-fill"></div>
-      </div>
-      <span class="dot"></span> <div class="dot-container"> <div class="dot-fill"></div>
-      </div>
-      <span class="dot"></span> </div>
-    <div class="skip-hint">click anywhere to skip</div>
+    <div id="progress-dots" aria-hidden="true">
+      <div class="dot-container"><div class="dot-fill"></div></div>
+      <span class="dot"></span>
+      <div class="dot-container"><div class="dot-fill"></div></div>
+      <span class="dot"></span>
+    </div>
+    <button type="button" class="skip-intro" id="skip-intro">click anywhere to skip</button>
   </div>
+
   <nav id="main-nav" aria-label="main">
     <div class="nav-container">
-      <div class="logo">alex janssen</div>
-      <div class="hamburger" id="hamburger" aria-label="menu" aria-expanded="false" aria-controls="nav-links">
+      <a class="logo" href="#work">alex janssen</a>
+      <button type="button" class="hamburger" id="hamburger" aria-label="menu" aria-expanded="false" aria-controls="nav-links">
         <span></span><span></span><span></span>
-      </div>
+      </button>
       <ul class="nav-links" id="nav-links">
-        <li><a href="#work">work</a></li>
-        <li><a href="#life">life</a></li>
-        <li><a href="#contact">say hi</a></li>
+        <li><a href="#work" data-section="work">work</a></li>
+        <li><a href="#life" data-section="life">life</a></li>
+        <li><a href="#contact" data-section="contact">say hi</a></li>
       </ul>
     </div>
   </nav>
@@ -366,39 +398,91 @@
   <main id="main-content">
     <section id="work" class="section" aria-labelledby="work-head">
       <h1 id="work-head">work</h1>
-      <div id="work-content"></div>
+      <ol class="timeline" id="work-content"></ol>
+
+      <h2 class="sub-head">Research Interests</h2>
+      <div class="research-grid">
+        <article class="research-card">
+          <h3>Programming Language Theory</h3>
+          <p>Two research stints in programming language theory. One developing a C-like language for resource constrained microprocessors for Ray Simar. One developing a type-script like Javascript dialect with sound type systems at Hong Kong University of Science and Technology with Lionel Parreaux.</p>
+        </article>
+        <article class="research-card">
+          <h3>Modern Central Asian Linguistic Politics</h3>
+          <p>Senior thesis on Uzbek negotiations between a Russian sphere of influence and intersecting Turkic nationalisms as seen through Uzbek latinization of its alphabet.</p>
+        </article>
+        <article class="research-card">
+          <h3>Post-1949 Chinese Politics</h3>
+          <p>Two substantial papers, one comparing the Cuban and Chinese relationship with the USSR and another arguing for a model of three eras of Chinese rural development post-Civil War.</p>
+        </article>
+      </div>
+
+      <h2 class="sub-head">Education</h2>
+      <ol class="timeline">
+        <li class="work-item">
+          <div class="work-dates">Class of 2029</div>
+          <div>
+            <div class="work-role">New York University School of Law</div>
+            <div class="work-body">Juris Doctor</div>
+          </div>
+        </li>
+        <li class="work-item">
+          <div class="work-dates">2021-2025</div>
+          <div>
+            <div class="work-role">Rice University</div>
+            <div class="work-body">Bachelor of Science in Computer Science, Bachelor of Arts in Medieval Studies, Transnational Asia Studies</div>
+            <div class="edu-meta">3.96/4.0, Magna Cum Laude, Distinction in Creative Works and Research</div>
+          </div>
+        </li>
+        <li class="work-item">
+          <div class="work-dates">Fall 2023</div>
+          <div>
+            <div class="work-role">Hong Kong University of Science and Technology</div>
+            <div class="edu-meta">3.83/4.0, Deans List (Top 5% of Students)</div>
+          </div>
+        </li>
+      </ol>
     </section>
 
     <section id="life" class="section" aria-labelledby="life-head">
       <h1 id="life-head">life</h1>
 
       <div class="dropdown" id="languages">
-        <div class="dropdown-header">Languages</div>
-        <div class="dropdown-content">
-          <div style="padding:1rem 1.25rem;">
-            Confident (~B2): Spanish, French, Russian, German<br/>
-            Conversant (~A2-B1): Portuguese, Chinese, Turkish, Italian<br/>
-            Quasi-Conversant (High A1): Serbian, Dutch, Arabic, Norwegian, Korean, Uzbek, Cantonese<br/>
-            Flailing (Low A1): Luganda, Swahili, Farsi, Catalan, Kurdish (Kurmanji), Urdu, Thai, Japanese, Malay, Albanian, Hungarian<br/>
-            Inconceivably Abysmal: English
-          </div>
+        <button type="button" class="dropdown-header" aria-expanded="false" aria-controls="languages-panel">
+          <span class="dropdown-title">Languages</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dropdown-content" id="languages-panel" role="region" aria-label="Languages">
+          <div class="dropdown-inner"><div class="dropdown-body">
+            <div class="lang-row"><div class="lang-level">Confident <small>(~B2)</small></div><div class="lang-list">Spanish, French, Russian, German</div></div>
+            <div class="lang-row"><div class="lang-level">Conversant <small>(~A2-B1)</small></div><div class="lang-list">Portuguese, Chinese, Turkish, Italian</div></div>
+            <div class="lang-row"><div class="lang-level">Quasi-Conversant <small>(High A1)</small></div><div class="lang-list">Serbian, Dutch, Arabic, Norwegian, Korean, Uzbek, Cantonese</div></div>
+            <div class="lang-row"><div class="lang-level">Flailing <small>(Low A1)</small></div><div class="lang-list">Luganda, Swahili, Farsi, Catalan, Kurdish (Kurmanji), Urdu, Thai, Japanese, Malay, Albanian, Hungarian</div></div>
+            <div class="lang-row"><div class="lang-level">Inconceivably Abysmal</div><div class="lang-list">English</div></div>
+          </div></div>
         </div>
       </div>
 
       <div class="dropdown" id="travels">
-        <div class="dropdown-header">Travel Photos and Stories</div>
-        <div class="dropdown-content">
-          <div style="padding:1rem 1.25rem;">
-            <div id="map"></div>
-          </div>
+        <button type="button" class="dropdown-header" aria-expanded="false" aria-controls="travels-panel">
+          <span class="dropdown-title">Travel Photos and Stories</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dropdown-content" id="travels-panel" role="region" aria-label="Travel Photos and Stories">
+          <div class="dropdown-inner"><div class="dropdown-body">
+            <div id="map" aria-label="Travel Photos and Stories"></div>
+            <div class="country-list" id="country-list"></div>
+          </div></div>
         </div>
       </div>
 
       <div class="dropdown" id="misc">
-        <div class="dropdown-header">Miscellaneous</div>
-        <div class="dropdown-content">
-          <div style="padding:1rem 1.25rem;">
-            <ul style="list-style-position: inside; line-height: 2;">
+        <button type="button" class="dropdown-header" aria-expanded="false" aria-controls="misc-panel">
+          <span class="dropdown-title">Miscellaneous</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dropdown-content" id="misc-panel" role="region" aria-label="Miscellaneous">
+          <div class="dropdown-inner"><div class="dropdown-body">
+            <ul class="misc-list">
               <li>I got 3rd place in a Connecticut team ornithology competition.</li>
               <li>I learned how to ride a bike at age 19.</li>
               <li>I have a 1:44 half marathon time.</li>
@@ -407,90 +491,87 @@
               <li>I was possibly going to be a major role in a Connecticut community theater version of <i>As You Like It</i>. This sadly didn’t happen due to university.</li>
               <li>I did terribly in high school drawing class. Like terribly-terribly. My final project was me making a sine graph out of sticks. It took 5 minutes, and I got what I deserved.</li>
               <li>Apparently when I was a toddler, baby-Alex was in Italian Vogue. At that point, the bar for male model is “have hair.” If you represent Vogue, my inbox is open.</li>
-              <li>I have a dog, she is objectively very cute. <img src="pics/bela.png" alt="Bela" style="vertical-align: middle; height: 150px; margin-left: 10px; border-radius: 4px;"></li>
+              <li class="dog">I have a dog, she is objectively very cute. <img src="pics/web/bela.jpg" alt="Bela" loading="lazy" decoding="async"></li>
             </ul>
-          </div>
+          </div></div>
         </div>
       </div>
 
       <div class="dropdown" id="writing">
-        <div class="dropdown-header">Writing</div>
-        <div class="dropdown-content">
-          <div style="padding:1rem 1.25rem; line-height:1.7;">
+        <button type="button" class="dropdown-header" aria-expanded="false" aria-controls="writing-panel">
+          <span class="dropdown-title">Writing</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dropdown-content" id="writing-panel" role="region" aria-label="Writing">
+          <div class="dropdown-inner"><div class="dropdown-body">
             I sometimes write short stories and essays —
-            <a href="writing.html" style="
-              font-weight:600;
-              color:#111;
-              text-decoration:none;
-              border-bottom:1px solid rgba(0,0,0,0.15);
-              transition:color .2s, border-color .2s;
-            " onmouseover="this.style.color='#555'; this.style.borderColor='rgba(0,0,0,0.4)'"
-              onmouseout="this.style.color='#111'; this.style.borderColor='rgba(0,0,0,0.15)'">
-              click here to see a small portfolio
-            </a>.
-          </div>
+            <a class="more-link" href="writing.html">click here to see a small portfolio</a>.
+          </div></div>
         </div>
       </div>
 
       <div class="dropdown" id="food-reviews">
-        <div class="dropdown-header">Random Restaurant Review</div>
-        <div class="dropdown-content">
-          <div class="food-review-container" style="padding:1rem 1.25rem;">
-            <button class="food-review-button" onclick="showRandomReview()">
-              Get Random Review
-            </button>
-            <div id="review-display" class="review-empty">
-              Click the button to see a random restaurant review from my life
+        <button type="button" class="dropdown-header" aria-expanded="false" aria-controls="food-panel">
+          <span class="dropdown-title">Random Restaurant Review</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="dropdown-content" id="food-panel" role="region" aria-label="Random Restaurant Review">
+          <div class="dropdown-inner"><div class="dropdown-body">
+            <div class="review-controls">
+              <button type="button" class="food-review-button" id="random-review">Get Random Review</button>
             </div>
-          </div>
+            <div id="review-display" aria-live="polite">
+              <div class="review-empty">Click the button to see a random restaurant review from my life</div>
+            </div>
+          </div></div>
         </div>
       </div>
-
     </section>
 
     <section id="contact" class="section" aria-labelledby="contact-head">
       <h1 id="contact-head">say hi</h1>
+      <p class="lede">reach out for literally any reason. i am happy to talk to anyone with an interesting perspective on their world, their work, or who just wants to chat.</p>
       <div class="contact-grid">
-        <div class="contact-item">
-          <div class="contact-icon" aria-hidden="true">
+        <a class="contact-item" href="mailto:alexpjanssen@gmail.com">
+          <span class="contact-icon" aria-hidden="true">
             <svg class="icon" viewBox="0 0 24 24">
-              <path d="M22 7.5V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7.5l10 6 10-6Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <rect x="2" y="4" width="20" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M3 7l9 6 9-6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
             </svg>
-          </div>
-          <a href="mailto:alexpjanssen@gmail.com">alexpjanssen@gmail.com</a>
-        </div>
-        <div class="contact-item">
-          <div class="contact-icon" aria-hidden="true">
+          </span>
+          <span class="label">alexpjanssen@gmail.com</span>
+        </a>
+        <a class="contact-item" href="https://instagram.com/ajanss606" target="_blank" rel="noopener">
+          <span class="contact-icon" aria-hidden="true">
             <svg class="icon" viewBox="0 0 24 24">
               <rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="1.6"/>
               <circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
               <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/>
             </svg>
-          </div>
-          <a href="https://instagram.com/ajanss606" target="_blank" rel="noopener">@ajanss606</a>
-        </div>
-        <div class="contact-item">
-          <div class="contact-icon" aria-hidden="true">
+          </span>
+          <span class="label">@ajanss606</span>
+        </a>
+        <a class="contact-item" href="https://www.linkedin.com/in/alexpjanssen/" target="_blank" rel="noopener">
+          <span class="contact-icon" aria-hidden="true">
             <svg class="icon" viewBox="0 0 24 24">
               <rect x="3" y="8" width="4" height="13" fill="currentColor"/>
               <circle cx="5" cy="5" r="2" fill="currentColor"/>
               <path d="M11 8h4a5 5 0 0 1 5 5v8h-4v-7c0-1.7-1.3-3-3-3h-2v10h-4V8h4Z" fill="currentColor"/>
             </svg>
-          </div>
-          <a href="https://www.linkedin.com/in/alexpjanssen/" target="_blank" rel="noopener">linkedin</a>
-        </div>
-        <div class="contact-item">
-          <div class="contact-icon" aria-hidden="true">
+          </span>
+          <span class="label">linkedin</span>
+        </a>
+        <a class="contact-item" href="https://www.youtube.com/@Forastersoc" target="_blank" rel="noopener">
+          <span class="contact-icon" aria-hidden="true">
             <svg class="icon" viewBox="0 0 24 24">
               <rect x="3" y="6" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
-              <path d="M10 9.5v5l5-2.5-5-2.5z" fill="#ffffff" stroke="currentColor" stroke-width="0.6"/>
+              <path d="M10 9.5v5l5-2.5-5-2.5z" fill="currentColor"/>
             </svg>
-          </div>
-          <a href="https://www.youtube.com/@Forastersoc" target="_blank" rel="noopener">travel vlog</a>
-        </div>
+          </span>
+          <span class="label">travel vlog</span>
+        </a>
       </div>
-      <img src="pics/janss.png" alt="A picture of Alex Janssen" class="self-portrait">
+      <img src="pics/web/janss.jpg" alt="A picture of Alex Janssen" class="self-portrait" loading="lazy" decoding="async" width="180" height="180">
     </section>
   </main>
 
@@ -499,13 +580,16 @@
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
     crossorigin=""
   ></script>
-  
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+
   <script>
     const CONFIG = {
-      GREETING_WORD_DURATION: 500,
+      GREETING_WORD_DURATION: 420,
+      NAME_DURATION: 1300,
       BELIEF_STAGGER_DELAY: 1000,
-      SCENE_GAP: 750,
-      ANIMATION_LOOP_DELAY: 1200
+      BELIEF_READ_TIME: 1800,
+      REACH_OUT_DURATION: 2600,
+      SCENE_GAP: 400
     };
 
     const greetings = ['hi','salut','hola','olá','привет','здраво','merhaba','hallo','你好','ciao','hej','أهلا','سلام','salom','përshëndetje','silav'];
@@ -518,17 +602,19 @@
       'being interested in anything, being very interested in everyone'
     ];
     const workData = [
-      { title: "Software Engineer - Roblox (August 2025-Present)", description: "Backend software for ads infra. A/B testing and performance profiling in Golang, C#, React." },
-      { title: "Software Engineering Internships - Roblox (Summer 2023, 2024)", description: "Two full-stack projects:\n2023, C++ and Lua code for ads and subscription products. UI design, cross-collaboration with data science, designers, and software engineers on other orgs.\n2024, Golang and React code for ads targeting credit card fraud. UI design and microservices logic. Telemetry. 12 cups of coffee in one day!" },
-      { title: "Research Interests", description: "Programming Language Theory:\nTwo research stints in programming language theory. One developing a C-like language for resource constrained microprocessors for Ray Simar. One developing a type-script like Javascript dialect with sound type systems at Hong Kong University of Science and Technology with Lionel Parreaux.\n\nModern Central Asian Linguistic Politics:\nSenior thesis on Uzbek negotiations between a Russian sphere of influence and intersecting Turkic nationalisms as seen through Uzbek latinization of its alphabet.\n\nPost-1949 Chinese Politics:\nTwo substantial papers, one comparing the Cuban and Chinese relationship with the USSR and another arguing for a model of three eras of Chinese rural development post-Civil War." },
-      { title: "Education", description: "Rice University (2021-2025)\nBachelor of Science in Computer Science, Bachelor of Arts in Medieval Studies, Transnational Asia Studies\n3.96/4.0, Magna Cum Laude, Distinction in Creative Works and Research\n\nHong Kong University of Science and Technology (Fall 2023)\n3.83/4.0, Deans List (Top 5% of Students)" }
+      { role: 'Juris Doctor', org: 'NYU Law', dates: 'Class of 2029' },
+      { role: 'Software Engineer', org: 'Roblox', dates: 'August 2025-July 2026',
+        body: 'Backend software for ads infrastructure. A/B testing, performance profiling/tuning in Golang, C#, React.' },
+      { role: 'Software Engineering Internships', org: 'Roblox', dates: 'Summer 2023, 2024',
+        body: 'Two full-stack projects:',
+        points: [
+          '2023, C++ and Lua code for ads and subscription products. UI design, cross-collaboration with data science, designers, and software engineers on other orgs.',
+          '2024, Golang and React code for ads targeting credit card fraud. UI design and microservices logic. Telemetry. 12 cups of coffee in one day!'
+        ] }
     ];
 
-    
-    let mapInitialized = false;
-
     const visited = [
-      { code:'dz', name:'Algeria', lon:2.6, lat:28.0, story:'Too many for the space. Finding a grey-market taxi to cross the Algeria-Tunisia border with a shady international oil barron was fun!' },
+      { code:'dz', name:'Algeria', lon:2.6, lat:28.0, story:'Too many for the space. Finding a grey-market taxi to cross the Algeria-Tunisia border with a shady international oil baron was fun!' },
       { code:'ar', name:'Argentina', lon:-64.0, lat:-34.0, story:'Felt like I was going to drown in the water in Iguazu Falls. Also love coati now.' },
       { code:'am', name:'Armenia', lon:44.8, lat:40.3 , story:'Having a stray dog take a liking to me in a restaurant on the outskirts of a decrepit rare-earth mining town.'},
       { code:'at', name:'Austria', lon:14.5, lat:47.6, story:'Going to Graz twice (two trips) due to Flixbus routing. Going to Der Steirer the second time, worth an 8 month wait.'},
@@ -541,7 +627,7 @@
       { code:'cn', name:'China', lon:104.2, lat:35.8, story:'Getting randomly featured in 3 random Douyin advertisements in my 20 days there, and getting taken to KTV by random men on the street with nosebleeds.'},
       { code:'cr', name:'Costa Rica', lon:-84.0, lat:9.9, story:'Ending up in Paraiso, a completely random suburb of San Jose, with my college roommate. Let\'s say it was an anthropological experience.'},
       { code:'hr', name:'Croatia', lon:16.4, lat:45.1, story:'I said I spoke Serbian to a taxi driver. He clasped my hand. Croatian, my friend, not Serbian.'},
-      { code:'cu', name:'Cuba', lon:-79.3, lat:21.6, story:'Getting absolutely embarassed in a random chess club in Camaguey. Old man let me take a rook just to torture me more.'},
+      { code:'cu', name:'Cuba', lon:-79.3, lat:21.6, story:'Getting absolutely embarrassed in a random chess club in Camaguey. Old man let me take a rook just to torture me more.'},
       { code:'cz', name:'Czechia', lon:15.4, lat:49.8, story:'Ending up there for a random layover between St. Petersburg and Budapest. Lazy night.'},
       { code:'sv', name:'El Salvador', lon:-88.9, lat:13.8, story:'Meeting the presidential bodyguard on a bus, the former drummer of The Killers, and almost breaking a rib on the same day.'},
       { code:'gb', name:'England', lon:-1.5, lat:52.4, story:'Peacocks took a liking to me. One bit me.'},  
@@ -551,12 +637,15 @@
       { code:'de', name:'Germany', lon:10.4, lat:51.1, story:'Visiting the campus of an old exchange friend randomly. He was nonplussed.'},
       { code:'hk', name:'Hong Kong', lon:114.1, lat:22.3, story:'Walking across the whole thing with friends. 40 miles, 18 hours. Start of an epic Whatsapp group-chat.'},
       { code:'hu', name:'Hungary', lon:19.4, lat:47.1, story:'Getting hilarious reactions to my terrible Hungarian at the time. It\'s only gotten worse.'},
+      { code:'in', name:'India', lon:78.9, lat:22.0, story:'Randomly getting a meal paid for by a mysterious man at the table beside who \"has some interests in American airports\".' },
       { code:'iq', name:'Iraq', lon:44.3, lat:33.3, story:'Getting sheep intestine in Duhok with a peshmerga guy who fought alongside the Americans and got me a coffee when he heard me speaking English.'},
       { code:'it', name:'Italy', lon:12.6, lat:42.8 , story:'Going to Trieste thinking it was the homeplace of tiramisu. Treviso is. I went there after. Worthwhile.'},
       { code:'jp', name:'Japan', lon:138.2, lat:37.6 , story:'Like every #solojapantrip guy, getting chased by the deer in Nara.'},
+      { code:'kr', name:'South Korea', lon:127.8, lat:36.5, story:'Almost getting stranded in the southernmost village of the country. Between begging for taxi numbers I collected stamps on the town\'s scenic passport until the cable car guy bailed me out.' },
       { code:'kz', name:'Kazakhstan', lon:66.9, lat:48.2, story:'Spending a Thursday night with a paint mogul and homicide detective enamored with Ivanka Trump.'},
       { code:'kw', name:'Kuwait', lon:47.5, lat:29.4, story:'Getting guided like a lost expat when walking. People could not believe I was wandering in Kuwait City.'},
       { code:'kg', name:'Kyrgyzstan', lon:74.7, lat:41.5, story:'Hitchhiking on an army pickup truck out of the largest walnut forest on Earth.'},
+      { code:'la', name:'Laos', lon:102.5, lat:19.9, story:'Running around Luang Prabang a few minutes after a downpour that took out the electricity in town.' },      
       { code:'li', name:'Liechtenstein', lon:9.5, lat:47.1, story:'Getting very good food that I later learned was Vegan made by some guy who spent most of his life in the US.'},
       { code:'mo', name:'Macau', lon:113.5, lat:22.2, story:'Learning that non-casino Macau looks like what I imagine Afghanistan to look like. Afghanistan has mountains though.'},
       { code:'my', name:'Malaysia', lon:102.2, lat:4.2, story:'Going to the Tuaran crocodile park, seeing statues of crocodile with slow RnB playing in the distance, and knowing I made it in life.'},
@@ -572,7 +661,7 @@
       { code:'rs', name:'Serbia', lon:20.8, lat:44.0, story:'Soliciting 10 random small businesses in Novi Sad to accept work for free. Pharmacies didn\'t accept us stocking shelves, but we made an Insta ad for a cafe.'},
       { code:'sg', name:'Singapore', lon:103.8, lat:1.35, story:'Going to Cashew MRT and asking for a cashew plant.'},
       { code:'si', name:'Slovenia', lon:14.8, lat:46.1, story:'Ending up in Maribor Slovenia twice for similar reasons to Graz. Making this random town a bit of a home away from home.'},
-      { code:'es', name:'Spain', lon:-3.7, lat:40.3, story:'Taking five stops to use Eurrail from Marseille to Zaragoza, and learning about Oviedo cider culture with very drunk old men.'},
+      { code:'es', name:'Spain', lon:-3.7, lat:40.3, story:'Taking five stops to use Eurail from Marseille to Zaragoza, and learning about Oviedo cider culture with very drunk old men.'},
       { code:'lk', name:'Sri Lanka', lon:80.7, lat:7.8 , story:'Getting hit in the face with a branch by a monkey.'},
       { code:'sr', name:'Suriname', lon:-55.9, lat:4.1, story:'Tagging along with the French ambassador who I randomly met for a day trip to a former plantation. He later drove to give me my hat back: I got ambassadorial mail.'},
       { code:'se', name:'Sweden', lon:18.1, lat:59.3, story:'Meeting up with so many friends in Stockholm - a reunion from Hong Kong, San Francisco, Madrid, and Bishkek.'},
@@ -585,386 +674,500 @@
       { code:'ug', name:'Uganda', lon:32.3, lat:1.4 , story:'Getting on a bus to see gorillas that was 4 hours late. People brought livestock, loud tv shows were playing, amazing vibe.'},
       { code:'us', name:'United States', lon:-98.0, lat:39.8 , story:'Backend software engineering.'},
       { code:'uz', name:'Uzbekistan', lon:63.5, lat:41.4 , story:'Almost dying on an amusement park ride with my friend. The bar to keep us in was made for Uzbek children, not us two.'},
-      { code:'va', name:'Vatican', lon:12.45, lat:41.90, story:'Having to see the Vatican in two hours. Tried to walk across the whole thing, but turns out it\'s mostly one buildling.'}
+      { code:'va', name:'Vatican', lon:12.45, lat:41.90, story:'Having to see the Vatican in two hours. Tried to walk across the whole thing, but turns out it\'s mostly one building.'},
+      { code:'vn', name:'Vietnam', lon:108.3, lat:14.1, story:'Walking around Hoa Lu city in search of the best mountain goat in town.' }
     ];
-    
-    const style = { radius: 6, color:'#b22522', weight:1, fillColor:'#e53935', fillOpacity:0.9 };
 
-    function attachHoverCard(circleMarker, html) {
-      let popup = null;
-      let hideTimer = null;
-      function showPopup() {
-        clearTimeout(hideTimer);
-        if (!popup) {
-          popup = L.popup({
-            closeButton:false,
-            autoPan:false,
-            offset:[0,-8],
-            className:'hovercard'
-          })
-          .setLatLng(circleMarker.getLatLng())
-          .setContent(html)
-          .openOn(window._leafletMap); 
-          const container = popup.getElement();
-          container.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-          container.addEventListener('mouseleave', scheduleHide);
+    // ISO 3166 numeric ids, to match countries in data/countries-50m.json.
+    const ISO_NUM = {
+      dz:'012', ar:'032', am:'051', at:'040', az:'031', ba:'070', bn:'096', bg:'100', kh:'116', ca:'124',
+      cn:'156', cr:'188', hr:'191', cu:'192', cz:'203', sv:'222', gb:'826', et:'231', fr:'250', ge:'268',
+      de:'276', hu:'348', in:'356', iq:'368', it:'380', jp:'392', kr:'410', kz:'398', kw:'414', kg:'417',
+      la:'418', my:'458', mx:'484', mn:'496', ma:'504', pe:'604', pt:'620', qa:'634', ru:'643', rw:'646',
+      sn:'686', rs:'688', si:'705', es:'724', lk:'144', sr:'740', se:'752', ch:'756', tj:'762', th:'764',
+      tn:'788', tr:'792', tm:'795', ug:'800', us:'840', uz:'860', vn:'704',
+      hk:'344', li:'438', mo:'446', sg:'702', va:'336'
+    };
+    // Places too tiny to see or click as shapes at world zoom also get a dot on top.
+    const TINY = new Set(['hk', 'li', 'mo', 'sg', 'va']);
+
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const canHover = matchMedia('(hover: hover)').matches;
+
+    /* =================== Travel map =================== */
+    const stories = visited.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const byCode = Object.fromEntries(stories.map(p => [p.code, p]));
+    let map = null, mapReady = null, openCode = null;
+    const layers = {}; // code -> leaflet layer (polygon group or dot)
+
+    const baseStyle    = { color: '#fff', weight: 0.8, fillColor: '#e9e3d9', fillOpacity: 1 };
+    const visitStyle   = { color: '#b8452f', weight: 0.9, fillColor: '#f2a28d', fillOpacity: 1 };
+    const hoverStyle   = { fillColor: '#ea7d63', fillOpacity: 1 };
+    const activeStyle  = { fillColor: '#e0533d', fillOpacity: 1, weight: 1.6 };
+    const dotStyle     = { radius: 5, color: '#fff', weight: 1.5, fillColor: '#e0533d', fillOpacity: 1 };
+
+    function storyHtml(p) {
+      const i = stories.indexOf(p);
+      const prev = stories[(i - 1 + stories.length) % stories.length];
+      const next = stories[(i + 1) % stories.length];
+      return `
+        <div class="story-photo"><img src="pics/web/${p.code}.jpg" alt="${esc(p.name)}" decoding="async"
+          onload="this.parentNode.classList.add('loaded')" onerror="this.parentNode.remove()"></div>
+        <div class="story-text">
+          <div class="story-title">${esc(p.name)}</div>
+          <div>${esc(p.story)}</div>
+        </div>
+        <div class="story-nav">
+          <button type="button" data-goto="${prev.code}">← ${esc(prev.name)}</button>
+          <button type="button" data-goto="${next.code}">${esc(next.name)} →</button>
+        </div>`;
+    }
+
+    function setActive(code) {
+      if (openCode && layers[openCode]) restyle(openCode, false);
+      openCode = code;
+      if (code && layers[code]) restyle(code, true);
+      document.querySelectorAll('.country-chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.code === code ? 'true' : 'false'));
+    }
+    function restyle(code, active) {
+      const l = layers[code];
+      if (!l) return;
+      if (l instanceof L.CircleMarker) l.setStyle(active ? { radius: 7, fillColor: '#b8371f' } : dotStyle);
+      else l.setStyle(active ? activeStyle : visitStyle);
+    }
+
+    function openStory(code, { fly = false } = {}) {
+      const p = byCode[code];
+      if (!p || !map) return;
+      const show = () => {
+        const popup = L.popup({ className: 'story-pop', maxWidth: 270, minWidth: 270, autoPan: false, offset: [0, -4] })
+          .setLatLng([p.lat, p.lon]).setContent(storyHtml(p)).openOn(map);
+        setActive(code);
+        // Wait for the photo to load (or be dropped if missing) so we adjust for the final size, once.
+        const img = popup.getElement()?.querySelector('.story-photo img');
+        const settle = () => requestAnimationFrame(() => glideToFit(popup));
+        if (!img || img.complete) settle();
+        else {
+          let done = false;
+          const once = () => { if (!done) { done = true; settle(); } };
+          img.addEventListener('load', once); img.addEventListener('error', once);
+          setTimeout(once, 600);
         }
-      }
-      function scheduleHide() {
-        clearTimeout(hideTimer);
-        hideTimer = setTimeout(() => {
-          if (popup) {
-            window._leafletMap.closePopup(popup);
-            popup = null;
-          }
-        }, 250);
-      }
-      circleMarker.on('mouseover', showPopup);
-      circleMarker.on('mouseout', scheduleHide);
-      circleMarker.on('click', () => {
-        if (popup) { window._leafletMap.closePopup(popup); popup=null; } else showPopup();
-      });
+      };
+      if (fly) {
+        const small = TINY.has(code) || ['al','am','az','ge','kw','qa','si','ch','at','cz','hr','ba','rs','bg','hu','cr','sv','lk','rw','pt','tn','cu','bn'].includes(code);
+        const z = Math.max(map.getZoom(), small ? 4.5 : 3);
+        map.closePopup();
+        // Aim the flight so the country lands low enough for its story to fit above it,
+        // so the flight is the only movement (no second adjustment after the popup opens).
+        const size = map.getSize();
+        const needed = measureStory(p) + 48; // card + tip (~20) + offset + 12px edge padding + a little air
+        const targetY = Math.min(size.y - 24, Math.max(size.y / 2, needed));
+        const pt = map.project([p.lat, p.lon], z).subtract([0, targetY - size.y / 2]);
+        const center = map.unproject(pt, z);
+        if (reduceMotion) { map.setView(center, z); show(); }
+        else { map.once('moveend', show); map.flyTo(center, z, { duration: 0.8 }); }
+      } else show();
+    }
+
+    // Height the story card will have, measured off-screen with the same popup classes.
+    function measureStory(p) {
+      const probe = document.createElement('div');
+      probe.className = 'leaflet-popup story-pop';
+      probe.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;';
+      probe.innerHTML = `<div class="leaflet-popup-content-wrapper"><div class="leaflet-popup-content" style="width:270px">${storyHtml(p)}</div></div>`;
+      probe.querySelectorAll('img').forEach(img => img.removeAttribute('src')); // don't double-load
+      map.getContainer().appendChild(probe);
+      const h = probe.offsetHeight;
+      probe.remove();
+      return h;
+    }
+
+    // Leaflet's own autoPan jumps quickly, and at world zoom it fights the map edge and bounces.
+    // Instead, glide the map just enough to show the whole story: snappy when zoomed in, slow and gentle zoomed out.
+    function glideToFit(popup) {
+      const el = popup.getElement();
+      if (!el || !map) return;
+      const pad = 12;
+      const m = map.getContainer().getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      let dx = 0, dy = 0;
+      if (r.top < m.top + pad) dy = r.top - (m.top + pad);
+      else if (r.bottom > m.bottom - pad) dy = r.bottom - (m.bottom - pad);
+      if (r.left < m.left + pad) dx = r.left - (m.left + pad);
+      else if (r.right > m.right - pad) dx = r.right - (m.right - pad);
+      if (!dx && !dy) return;
+      const zoomedOut = map.getZoom() <= map.getMinZoom() + 1.5;
+      map.panBy([dx, dy], reduceMotion ? { animate: false }
+        : { animate: true, duration: zoomedOut ? 0.9 : 0.45, easeLinearity: 0.15 });
     }
 
     function initializeMap() {
-      // This function will only run once
-      if (mapInitialized || !document.getElementById('map')) return;
-      mapInitialized = true;
+      if (mapReady) return mapReady;
+      const el = document.getElementById('map');
+      map = L.map(el, {
+        zoomSnap: 0.25, minZoom: 1, maxZoom: 7, worldCopyJump: false, attributionControl: true
+      });
+      map.attributionControl.setPrefix(false).addAttribution('shapes © <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>');
+      map.fitBounds([[-42, -125], [66, 145]]);
 
-      console.log("Initializing Leaflet Map...");
-      const map = L.map('map', { worldCopyJump: true, zoomControl: true });
-      window._leafletMap = map; // Store globally
-      map.setView([20, 0], 2);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 8, minZoom: 2,
-        attribution: '&copy; <a href="https://carto.com/">CARTO</a> | &copy; OpenStreetMap contributors'
-      }).addTo(map);
+      map.on('popupclose', () => setActive(null));
+      document.addEventListener('click', e => {
+        const b = e.target.closest('#map [data-goto]');
+        if (b) { L.DomEvent.stop(e); openStory(b.dataset.goto, { fly: true }); }
+      });
 
-      visited.forEach(p => {
-        const marker = L.circleMarker([p.lat, p.lon], style).addTo(map);
-        const html = `
-          <div class="tip-wrap">
-            <div class="tip-title">${p.name}</div>
-            <img class="tip-img" src="pics/${p.code}.png" alt="${p.name}" onerror="this.style.display='none'">
-            <div class="tip-story">${p.story || 'No story for this trip... yet!'}</div>          </div>`;
-        attachHoverCard(marker, html);
+      const numToCode = Object.fromEntries(Object.entries(ISO_NUM).map(([k, v]) => [v, k]));
+
+      mapReady = fetch('data/countries-50m.json')
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(topo => {
+          const geo = topojson.feature(topo, topo.objects.countries);
+          geo.features = geo.features.filter(f => f.id !== '010'); // no Antarctica
+          // Rings that cross the 180° meridian (Russia, Alaska, Fiji) would streak across the
+          // whole map; keep each ring continuous by shifting points ±360° next to their neighbour.
+          const unwrap = ring => { for (let i = 1; i < ring.length; i++) {
+            while (ring[i][0] - ring[i - 1][0] > 180) ring[i][0] -= 360;
+            while (ring[i][0] - ring[i - 1][0] < -180) ring[i][0] += 360;
+          } };
+          geo.features.forEach(f => {
+            const g = f.geometry; if (!g) return;
+            if (g.type === 'Polygon') g.coordinates.forEach(unwrap);
+            else if (g.type === 'MultiPolygon') g.coordinates.forEach(p => p.forEach(unwrap));
+          });
+          L.geoJSON(geo, {
+            style: f => numToCode[f.id] ? visitStyle : baseStyle,
+            interactive: true,
+            onEachFeature: (f, layer) => {
+              const code = numToCode[f.id];
+              if (!code) { layer.options.interactive = false; return; }
+              layers[code] = layer;
+              if (canHover) layer.bindTooltip(byCode[code].name, { sticky: true, direction: 'top', className: 'country-tip', offset: [0, -6] });
+              layer.on('mouseover', () => { if (openCode !== code) layer.setStyle(hoverStyle); });
+              layer.on('mouseout',  () => { if (openCode !== code) layer.setStyle(visitStyle); });
+              layer.on('click', () => openStory(code));
+            }
+          }).addTo(map);
+        })
+        .catch(err => {
+          console.error('Map shapes failed to load', err);
+        })
+        .then(() => {
+          // Places too small for the shapes (or everything, if shapes failed) get a dot.
+          stories.forEach(p => {
+            if (layers[p.code] && !TINY.has(p.code)) return;
+            const dot = L.circleMarker([p.lat, p.lon], dotStyle).addTo(map);
+            if (canHover) dot.bindTooltip(p.name, { direction: 'top', className: 'country-tip', offset: [0, -6] });
+            dot.on('click', () => openStory(p.code));
+            layers[p.code] = dot;
+          });
+          const label = p => L.marker([p.lat, p.lon], {
+            interactive: false, keyboard: false,
+            icon: L.divIcon({ className: 'country-label' + (TINY.has(p.code) ? ' tiny' : ''), html: `<span>${esc(p.name)}</span>`, iconSize: null })
+          });
+          // Country names once zoomed in; tiny places only when zoomed further, so they don't collide.
+          const labels = L.layerGroup(stories.filter(p => !TINY.has(p.code)).map(label));
+          const tinyLabels = L.layerGroup(stories.filter(p => TINY.has(p.code)).map(label));
+          const toggleLabels = () => {
+            map.getZoom() >= 4 ? labels.addTo(map) : labels.remove();
+            map.getZoom() >= 6 ? tinyLabels.addTo(map) : tinyLabels.remove();
+          };
+          map.on('zoomend', toggleLabels); toggleLabels();
+        });
+      return mapReady;
+    }
+
+    function buildCountryList() {
+      const list = document.getElementById('country-list');
+      list.innerHTML = stories.map(p =>
+        `<button type="button" class="country-chip" data-code="${p.code}" aria-pressed="false">${esc(p.name)}</button>`).join('');
+      list.addEventListener('click', e => {
+        const b = e.target.closest('.country-chip');
+        if (!b) return;
+        initializeMap().then(() => {
+          openStory(b.dataset.code, { fly: true });
+          document.getElementById('map').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+        });
       });
     }
 
-    // Food review data (global to be accessible)
+    /* =================== Restaurant reviews =================== */
     let foodReviews = [];
+    let reviewsState = 'idle'; // idle | loading | ready | error
+    let reviewsPromise = null;
+    let currentReview = -1;
 
-    function showRandomReview() {
-      if (foodReviews.length === 0) {
-        document.getElementById('review-display').innerHTML = 
-          '<div class="review-empty">Loading reviews... Please try again in a moment.</div>';
-        return;
-      }
-      
-      // Get random review
-      const review = foodReviews[Math.floor(Math.random() * foodReviews.length)];
-      
-      // Build the HTML
-      let foodsHtml = '';
-      if (review.foods && review.foods.length > 0) {
-        foodsHtml = `
-          <div class="review-foods">
-            <div class="review-foods-title">What I tried:</div>
-            ${review.foods.map(food => `
-              <div class="food-item">
-                <span class="food-name">${food.name}</span>
-                <span class="food-rating">${food.rating}</span>
-              </div>
-            `).join('')}
-          </div>
-        `;
-      }
-      
-      const reviewHtml = `
-        <div class="food-review-card">
-          <div class="review-restaurant">${review.name}</div>
-          <div class="review-location">${review.location}</div>
-          <div class="review-meta">
-            <span>${review.cuisine}</span> |
-            <span>${review.price}</span> |
-            <span class="review-grade">${review.rating}</span>
-          </div>
-          ${foodsHtml}
-          <div class="review-text">${review.review}</div>
-        </div>
-      `;
-      
-      // Update display with animation
-      const display = document.getElementById('review-display');
-      display.style.opacity = '0';
-      setTimeout(() => {
-        display.innerHTML = reviewHtml;
-        display.style.opacity = '1';
-      }, 200);
+    function gradeColor(g) {
+      return ({ A: '#2f8f5b', B: '#2b7a9a', C: '#c98a12', D: '#d0661f', F: '#c0392b' })[String(g || '').trim()[0]] || '#888';
     }
 
+    function loadReviews() {
+      if (reviewsPromise && reviewsState !== 'error') return reviewsPromise;
+      reviewsState = 'loading';
+      reviewsPromise = fetch('./culinary_experiences.json')
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(data => {
+          const list = Array.isArray(data) ? data : (data && Array.isArray(data.reviews) ? data.reviews : null);
+          if (!list || !list.length) throw new Error('Invalid review data');
+          foodReviews = list;
+          reviewsState = 'ready';
+        })
+        .catch(err => {
+          console.error('Error loading restaurant reviews', err);
+          reviewsState = 'error';
+          throw err;
+        });
+      return reviewsPromise;
+    }
 
+    function renderReviewError() {
+      // Clicking the button again retries the fetch.
+      document.getElementById('review-display').innerHTML =
+        '<div class="review-empty">Loading reviews... Please try again in a moment.</div>';
+    }
+
+    function showReview(index) {
+      const review = foodReviews[index];
+      if (!review) return;
+      currentReview = index;
+      const g = gradeColor(review.rating);
+      const foods = (review.foods || []).length ? `
+        <div class="review-foods">
+          <div class="review-foods-title">What I tried:</div>
+          ${review.foods.map(f => `<div class="food-item" style="--g:${gradeColor(f.rating)}"><span>${esc(f.name)}</span><span class="food-rating">${esc(f.rating)}</span></div>`).join('')}
+        </div>` : '';
+      const html = `
+        <article class="review-card" style="--g:${g}">
+          <div class="review-head">
+            <div>
+              <div class="review-restaurant">${esc(review.name)}</div>
+              <div class="review-location">${esc(review.location)}</div>
+              <div class="review-tags">${review.cuisine ? `<span>${esc(review.cuisine)}</span>` : ''}${review.price ? `<span>${esc(review.price)}</span>` : ''}</div>
+            </div>
+            <div class="grade-stamp">${esc(review.rating)}</div>
+          </div>
+          ${foods}
+          <p class="review-text">${esc(review.review)}</p>
+        </article>`;
+      const display = document.getElementById('review-display');
+      display.style.opacity = '0';
+      setTimeout(() => { display.innerHTML = html; display.style.opacity = '1'; }, reduceMotion ? 0 : 160);
+    }
+
+    function randomReview() {
+      const display = document.getElementById('review-display');
+      if (reviewsState !== 'ready') display.innerHTML = '<div class="review-empty">Loading reviews... Please try again in a moment.</div>';
+      loadReviews().then(() => {
+        let i; do { i = Math.floor(Math.random() * foodReviews.length); } while (foodReviews.length > 1 && i === currentReview);
+        showReview(i);
+      }, renderReviewError);
+    }
+
+    function initReviews() {
+      document.getElementById('random-review').addEventListener('click', randomReview);
+      loadReviews().catch(() => {});
+    }
+
+    /* =================== Accordions =================== */
+    const dropdowns = [...document.querySelectorAll('.dropdown')];
+
+    function setPanel(d, open) {
+      const header = d.querySelector('.dropdown-header');
+      const content = d.querySelector('.dropdown-content');
+      if (d.classList.contains('open') === open) return Promise.resolve();
+      d.classList.toggle('open', open);
+      header.setAttribute('aria-expanded', String(open));
+      content.inert = !open;
+      return new Promise(resolve => {
+        let done = false;
+        const finish = () => { if (done) return; done = true; content.removeEventListener('transitionend', onEnd); resolve(); };
+        const onEnd = e => { if (e.target === content) finish(); };
+        content.addEventListener('transitionend', onEnd);
+        setTimeout(finish, reduceMotion ? 0 : 400);
+      });
+    }
+
+    function openPanel(d, { scroll = false } = {}) {
+      dropdowns.forEach(o => { if (o !== d) setPanel(o, false); });
+      return setPanel(d, true).then(() => {
+        if (d.id === 'travels') initializeMap().then(() => map.invalidateSize());
+        const top = d.getBoundingClientRect().top;
+        const navH = document.getElementById('main-nav').offsetHeight;
+        if (scroll || top < navH) window.scrollBy({ top: top - navH - 16, behavior: reduceMotion ? 'auto' : 'smooth' });
+      });
+    }
+
+    function initAccordions() {
+      dropdowns.forEach(d => {
+        d.querySelector('.dropdown-content').inert = true;
+        d.querySelector('.dropdown-header').addEventListener('click', () => {
+          if (d.classList.contains('open')) setPanel(d, false); else openPanel(d);
+        });
+      });
+    }
+
+    /* =================== Routing =================== */
+    const SECTIONS = ['work', 'life', 'contact'];
+    const PANELS = dropdowns.map(d => d.id);
+
+    function showSection(id) {
+      document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === id));
+      document.querySelectorAll('.nav-links a[data-section]').forEach(a => {
+        if (a.dataset.section === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      });
+    }
+
+    function route() {
+      const hash = decodeURIComponent(location.hash.slice(1));
+      const reviewMatch = /^review-(\d+)$/.exec(hash);
+      if (SECTIONS.includes(hash) || !hash) {
+        showSection(hash || 'work');
+        window.scrollTo(0, 0);
+      } else if (PANELS.includes(hash)) {
+        showSection('life');
+        openPanel(document.getElementById(hash), { scroll: true });
+      } else if (reviewMatch) {
+        showSection('life');
+        openPanel(document.getElementById('food-reviews'), { scroll: true });
+        loadReviews().then(() => {
+          const i = Number(reviewMatch[1]) - 1;
+          if (foodReviews[i]) showReview(i); else randomReview();
+        }, renderReviewError);
+      } else {
+        history.replaceState(null, '', location.pathname + location.search);
+        showSection('work');
+        window.scrollTo(0, 0);
+      }
+    }
+
+    function initNavigation() {
+      const hamburger = document.getElementById('hamburger');
+      const navLinks = document.getElementById('nav-links');
+      const setMenu = open => {
+        navLinks.classList.toggle('open', open);
+        hamburger.setAttribute('aria-expanded', String(open));
+      };
+      hamburger.addEventListener('click', () => setMenu(hamburger.getAttribute('aria-expanded') !== 'true'));
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && navLinks.classList.contains('open')) { setMenu(false); hamburger.focus(); } });
+      document.addEventListener('click', e => {
+        const a = e.target.closest('a[href^="#"]');
+        if (navLinks.classList.contains('open') && !e.target.closest('#main-nav')) setMenu(false);
+        if (!a) return;
+        setMenu(false);
+        // Clicking a link to the hash we're already on doesn't fire hashchange; re-route anyway.
+        if (a.getAttribute('href') === location.hash) { e.preventDefault(); route(); }
+      });
+      window.addEventListener('hashchange', route);
+    }
+
+    /* =================== Intro =================== */
     class AnimationController {
       constructor() {
-        this.animationContainer = document.getElementById('animation-container');
+        this.el = document.getElementById('animation-container');
         this.isStopped = false;
-        this.animationContainer.addEventListener('click', () => this.stop());
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.stop(); });
+        this.el.addEventListener('click', () => this.stop());
+        this.onKey = e => { if (!['Shift','Control','Alt','Meta','Tab'].includes(e.key)) this.stop(); };
+        document.addEventListener('keydown', this.onKey);
+        document.getElementById('main-nav').inert = true;
+        document.getElementById('main-content').inert = true;
+        document.getElementById('skip-intro').focus({ preventScroll: true });
       }
+      delay(ms) { return new Promise(res => setTimeout(res, Math.max(0, ms))); }
 
       async playScene1() {
         const scene = document.getElementById('scene1');
-        const dotFill = document.querySelector('#progress-dots .dot-fill'); // Get the first fill element
-        const totalGreetings = greetings.length;
-        
+        const dotFill = document.querySelector('#progress-dots .dot-fill');
         scene.classList.add('active');
-        
-        for (let i = 0; i < totalGreetings; i++) {
+        for (let i = 0; i < greetings.length; i++) {
           if (this.isStopped) return;
-          
-          // Create a new element for each word
-          const wordContainer = document.createElement('div');
-          wordContainer.className = 'greeting-word';
-          wordContainer.textContent = greetings[i];
-          
-          // Clear the scene and add the new word
-          scene.innerHTML = '';
-          scene.appendChild(wordContainer);
-          
-          // Calculate and set the fill percentage
-          if (dotFill) {
-            const percent = ((i + 1) / totalGreetings) * 100;
-            dotFill.style.width = percent + '%';
-          }
-          
+          const w = document.createElement('div');
+          w.className = 'greeting-word';
+          w.textContent = greetings[i];
+          scene.replaceChildren(w);
+          if (dotFill) dotFill.style.width = ((i + 1) / greetings.length) * 100 + '%';
           await this.delay(CONFIG.GREETING_WORD_DURATION);
         }
+        await this.delay(300);
         scene.classList.remove('active');
       }
-
-      async playScene2() { if (this.isStopped) return; const s = document.getElementById('scene2'); s.classList.add('active'); await this.delay(3000); s.classList.remove('active'); }
-      
-      // --- START JAVASCRIPT CHANGE (playScene3) ---
+      async playScene(id, ms) {
+        if (this.isStopped) return;
+        const s = document.getElementById(id);
+        s.classList.add('active');
+        await this.delay(ms);
+        s.classList.remove('active');
+      }
       async playScene3() {
         if (this.isStopped) return;
         const s = document.getElementById('scene3');
         const c = s.querySelector('.belief-items');
-        const dotFill = document.querySelectorAll('#progress-dots .dot-fill')[1]; // Get the second progressive dot
-        const totalBeliefs = beliefs.length;
-        
-        c.innerHTML = ''; 
+        const dotFill = document.querySelectorAll('#progress-dots .dot-fill')[1];
+        c.innerHTML = '';
         s.classList.add('active');
-        
-        for (let i = 0; i < totalBeliefs; i++) {
-          const el = document.createElement('div'); el.className = 'belief-item'; el.textContent = beliefs[i];
-          el.style.animationDelay = `${i * CONFIG.BELIEF_STAGGER_DELAY}ms`; c.appendChild(el);
+        beliefs.forEach((b, i) => {
+          const el = document.createElement('div');
+          el.className = 'belief-item';
+          el.textContent = b;
+          el.style.animationDelay = `${i * CONFIG.BELIEF_STAGGER_DELAY}ms`;
+          c.appendChild(el);
+        });
+        for (let i = 0; i < beliefs.length; i++) {
+          if (this.isStopped) return;
+          if (dotFill) dotFill.style.width = ((i + 1) / beliefs.length) * 100 + '%';
+          await this.delay(CONFIG.BELIEF_STAGGER_DELAY);
         }
-
-        // This second loop updates the dot fill in time with the stagger
-        for (let i = 0; i < totalBeliefs; i++) {
-            if (this.isStopped) return;
-            if (dotFill) {
-                const percent = ((i + 1) / totalBeliefs) * 100;
-                dotFill.style.width = percent + '%';
-            }
-            await this.delay(CONFIG.BELIEF_STAGGER_DELAY);
-        }
-        
-        // Add extra delay for reading after the last item has appeared
-        await this.delay(1800); 
+        await this.delay(CONFIG.BELIEF_READ_TIME);
         s.classList.remove('active');
       }
-
-      async playScene4() { if (this.isStopped) return; const s = document.getElementById('scene4'); s.classList.add('active'); await this.delay(3750); s.classList.remove('active'); }
-      
-      async startOnceThenStop() {
-        // Select only the simple dots (now dot 2 and dot 4)
-        const dots = document.querySelectorAll('#progress-dots .dot'); 
-
+      async play() {
+        const dots = document.querySelectorAll('#progress-dots .dot');
         await this.playScene1();
-        // dot 1 is filled by playScene1
         await this.delay(CONFIG.SCENE_GAP);
-        
-        await this.playScene2();
-        if (!this.isStopped && dots[0]) dots[0].classList.add('filled'); // Fill dot 2
+        await this.playScene('scene2', CONFIG.NAME_DURATION);
+        if (!this.isStopped && dots[0]) dots[0].classList.add('filled');
         await this.delay(CONFIG.SCENE_GAP);
-        
         await this.playScene3();
-        // dot 3 is now filled by playScene3
         await this.delay(CONFIG.SCENE_GAP);
-        
-        await this.playScene4();
-        if (!this.isStopped && dots[1]) dots[1].classList.add('filled'); // Fill dot 4
-        await this.delay(CONFIG.ANIMATION_LOOP_DELAY);
-        
-        if (!this.isStopped) this.stop();
+        await this.playScene('scene4', CONFIG.REACH_OUT_DURATION);
+        if (!this.isStopped && dots[1]) dots[1].classList.add('filled');
+        await this.delay(500);
+        this.stop();
       }
-
-      delay(ms){ return new Promise(res=>setTimeout(res, Math.max(0, ms))); }
-      stop(){ if (this.isStopped) return; this.isStopped = true; this.animationContainer.classList.add('hidden'); document.getElementById('main-nav').classList.add('visible'); document.getElementById('main-content').classList.add('visible'); showSection((location.hash || '#work').replace('#','') || 'work'); }
-    }
-
-    // Navigation (from v5)
-    function initNavigation() {
-      const hamburger = document.getElementById('hamburger');
-      const navLinks = document.getElementById('nav-links');
-      hamburger.addEventListener('click', () => {
-        const active = hamburger.classList.toggle('active');
-        navLinks.classList.toggle('active');
-        hamburger.setAttribute('aria-expanded', active ? 'true' : 'false');
-      });
-      document.querySelectorAll('.nav-links a').forEach(link => {
-        link.addEventListener('click', (e) => {
-          e.preventDefault();
-          const id = link.getAttribute('href').substring(1);
-          showSection(id);
-          history.replaceState(null, '', '#' + id);
-          hamburger.classList.remove('active');
-          navLinks.classList.remove('active');
-          hamburger.setAttribute('aria-expanded', 'false');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-      });
-    }
-    function showSection(id){ document.querySelectorAll('.section').forEach(s=>s.classList.remove('active')); const el=document.getElementById(id); if(el) el.classList.add('active'); }
-
-    function loadWorkContent() {
-      const box = document.getElementById('work-content');
-      workData.forEach(item => {
-        const div = document.createElement('div');
-        div.className = 'work-item';
-        div.innerHTML = `<div class="work-title">${item.title}</div><div class="work-description">${item.description}</div>`;
-        box.appendChild(div);
-      });
-    }
-
-    // Boot
-    document.addEventListener('DOMContentLoaded', () => {
-      initNavigation();
-      loadWorkContent();
-
-      // Load the culinary experiences data
-      fetch('./culinary_experiences.json')
-        .then(response => {
-          if (!response.ok) throw new Error("HTTP error " + response.status);
-          return response.json();
-        })
-        .then(data => {
-          // Robust handling for array or object wrapper
-          if (Array.isArray(data)) {
-            foodReviews = data;
-          } else if (data && Array.isArray(data.reviews)) {
-            foodReviews = data.reviews;
-          } else {
-            console.error('Unexpected JSON structure:', data);
-            throw new Error('Invalid JSON structure');
-          }
-          console.log(`Loaded ${foodReviews.length} restaurant reviews`);
-        })
-        .catch(error => {
-          console.error('Error loading food reviews (ensure you are using a local server):', error);
-          // Fallback sample
-          foodReviews = [{
-            name: "Sample Restaurant",
-            cuisine: "International",
-            location: "Somewhere, Earth, 2024",
-            price: "$$",
-            rating: "A",
-            foods: [
-              { name: "Amazing Dish", rating: "A+" },
-              { name: "Good Appetizer", rating: "B" }
-            ],
-            review: "This is a sample review. If you see this, the external JSON file failed to load (likely due to CORS/local file restrictions)."
-          }];
-        });
-      
-      // --- Dropdown Logic (Auto-Collapse) ---
-      const dropdowns = document.querySelectorAll('.dropdown');
-      dropdowns.forEach(d => {
-        const header = d.querySelector('.dropdown-header');
-        const content = d.querySelector('.dropdown-content');
-
-        // Store the state on the element itself
-        d.isOpen = false;
-        d.isAnimating = false;
-
-        header.addEventListener('click', () => {
-          if (d.isAnimating) return;
-          const openNow = !d.isOpen;
-          
-          // Close other dropdowns
-          dropdowns.forEach(other => {
-            if (other !== d) closeDropdown(other);
-          });
-          
-          // Open or close the current one
-          if (openNow) openDropdown(d); else closeDropdown(d);
-        });
-
-        function openDropdown(el) {
-          const c = el.querySelector('.dropdown-content');
-          if (el.isAnimating || el.isOpen) return;
-
-          el.isAnimating = true;
-          el.classList.add('open');
-          
-          c.style.height = 'auto';
-          const endHeight = c.offsetHeight;
-          c.style.height = '0px';
-          
-          requestAnimationFrame(() => {
-            c.style.height = endHeight + 'px';
-          });
-
-          setTimeout(() => {
-            c.style.height = 'auto';
-            el.isAnimating = false;
-            el.isOpen = true;
-            
-            if (el.id === 'travels') {
-              initializeMap(); 
-              
-              if (window._leafletMap) {
-                window._leafletMap.invalidateSize();
-              }
-            }
-            
-          }, 700); // Match CSS transition
-        }
-
-        function closeDropdown(el) {
-          const c = el.querySelector('.dropdown-content');
-          if (el.isAnimating || !el.isOpen) return;
-
-          el.isAnimating = true;
-          el.isOpen = false;
-          
-          const startHeight = c.offsetHeight;
-          c.style.height = startHeight + 'px';
-          
-          el.classList.remove('open');
-          
-          requestAnimationFrame(() => {
-            c.style.height = '0px';
-          });
-
-          setTimeout(() => {
-            el.isAnimating = false;
-          }, 700); // Match CSS transition
-        }
-      });
-      
-
-      const controller = new AnimationController();
-
-      if (window.location.search.includes('skipintro')) {
-        controller.stop(); // directly show main site, no animation
-      } else {
-        controller.startOnceThenStop();
+      stop() {
+        if (this.isStopped) return;
+        this.isStopped = true;
+        try { localStorage.setItem('aj-intro-seen', '1'); } catch (e) {}
+        document.removeEventListener('keydown', this.onKey);
+        this.el.classList.add('hidden');
+        document.getElementById('main-nav').inert = false;
+        document.getElementById('main-content').inert = false;
+        if (/[?&]intro\b/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
+        setTimeout(() => document.documentElement.classList.remove('intro'), reduceMotion ? 0 : 600);
       }
+    }
 
-    });
+    /* =================== Boot =================== */
+    function renderWork() {
+      document.getElementById('work-content').innerHTML = workData.map(w => `
+        <li class="work-item">
+          <div class="work-dates">${esc(w.dates)}</div>
+          <div>
+            <div class="work-role">${esc(w.role)} <span class="work-org">- ${esc(w.org)}</span></div>
+            ${w.body ? `<div class="work-body">${esc(w.body)}${w.points ? `<ul>${w.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+          </div>
+        </li>`).join('');
+    }
+
+    renderWork();
+    buildCountryList();
+    initAccordions();
+    initReviews();
+    initNavigation();
+    route();
+
+    if (document.documentElement.classList.contains('intro')) new AnimationController().play();
   </script>
-  <script defer src="/_vercel/insights/script.js"></script> 
+  <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>
